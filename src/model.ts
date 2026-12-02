@@ -54,8 +54,11 @@ export type Step = EmailDesign & {
   subject: string;
   body: string;
   delay: number;
+  sendCount?: number;
+  repeatDelay?: number;
 };
 export type Campaign = {
+  editingRevision?: string;
   audienceCount?: number;
   preparationStatus?: string;
   hourly?: { hour: number; sent: number; replies: number }[];
@@ -209,8 +212,14 @@ export function estimateDays(
     );
   if (!cap) return null;
   return Math.max(
-    Math.ceil((recipients * steps.length) / cap),
-    Math.ceil(recipients / cap) + steps.reduce((n, s) => n + s.delay, 0),
+    Math.ceil(
+      (recipients * steps.reduce((n, s) => n + (s.sendCount ?? 1), 0)) / cap,
+    ),
+    Math.ceil(recipients / cap) +
+      steps.reduce(
+        (n, s) => n + s.delay + ((s.sendCount ?? 1) - 1) * (s.repeatDelay ?? 1),
+        0,
+      ),
   );
 }
 export function replyOnly(

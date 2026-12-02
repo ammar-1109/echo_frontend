@@ -191,3 +191,56 @@ it("lets the user choose custom days and a random pause range", async () => {
   expect(current.intervalMax).toBeGreaterThanOrEqual(current.interval);
   expect(host.textContent).toContain("Maximum pause (seconds), per sender");
 });
+
+it("edits a paused campaign with per-step counts without reselecting its audience", async () => {
+  const campaign: Campaign = {
+    ...draft,
+    status: "Paused",
+    editingRevision: "revision",
+    audienceCount: 12,
+    steps: [
+      { subject: "Introduction", body: "Hello", delay: 0, sendCount: 1 },
+      {
+        subject: "Followup",
+        body: "Checking in",
+        delay: 2,
+        sendCount: 2,
+        repeatDelay: 3,
+      },
+    ],
+  };
+  const save = vi.fn();
+  await act(async () =>
+    root.render(
+      <Wizard
+        {...props}
+        state={{ ...state, campaigns: [campaign] }}
+        draft={campaign}
+        save={save}
+      />,
+    ),
+  );
+  expect(host.textContent).toContain("Edit campaign");
+  expect(api).not.toHaveBeenCalled();
+  await act(async () =>
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("Review & schedule"))!
+      .click(),
+  );
+  expect(host.textContent).toContain("Emails per recipient");
+  expect(host.textContent).toContain("Times per recipient — first email");
+  expect(host.textContent).toContain("Times per recipient — follow-up 1");
+  expect(host.textContent).toContain("3 emails per recipient");
+  await act(async () =>
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("Save changes (keep paused)"))!
+      .click(),
+  );
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: campaign.id,
+      status: "Paused",
+      editingRevision: "revision",
+    }),
+  );
+});

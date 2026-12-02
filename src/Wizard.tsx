@@ -42,7 +42,11 @@ export default function Wizard({
   addSender,
   notice,
 }: Props) {
-  const [step, setStep] = useState(0);
+  const original = state.campaigns.find(
+    (c) => c.id === draft.id && c.status !== "Draft",
+  );
+  const editing = !!original;
+  const [step, setStep] = useState(editing ? 1 : 0);
   const [selected, setSelected] = useState(0);
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
@@ -66,6 +70,7 @@ export default function Wizard({
   });
   const [resolvedAudienceKey, setResolvedAudienceKey] = useState("");
   useEffect(() => {
+    if (editing) return;
     let live = true;
     const timer = setTimeout(() => {
       setAudienceReady(false);
@@ -89,15 +94,19 @@ export default function Wizard({
       live = false;
       clearTimeout(timer);
     };
-  }, [audienceKey]);
-  const previewCurrent = audienceReady && resolvedAudienceKey === audienceKey;
+  }, [audienceKey, editing]);
+  const previewCurrent =
+    editing || (audienceReady && resolvedAudienceKey === audienceKey);
+  const recipientCount = original
+    ? (original.audienceCount ?? original.audience.length)
+    : audience.count;
   const senders =
     audience.senders ??
     state.senders.filter(
       (s) => draft.senderIds.includes(s.id) && s.status === "Ready",
     );
   const days = estimateDays(
-    audience.count,
+    recipientCount,
     draft.steps,
     senders,
     draft.randomizeInterval
@@ -111,7 +120,10 @@ export default function Wizard({
   function validate(n: number) {
     if (!previewCurrent)
       return audienceError || "Wait for the audience check to finish.";
-    if (n >= 0 && (!draft.name.trim() || !audience.count || !senders.length))
+    if (
+      n >= 0 &&
+      (!draft.name.trim() || (!editing && (!recipientCount || !senders.length)))
+    )
       return "Add a name, an eligible audience, and at least one ready sender.";
     if (n >= 1 && draft.steps.some((s) => !s.subject.trim() || !s.body.trim()))
       return "Every email needs a subject and message.";
@@ -137,7 +149,7 @@ export default function Wizard({
       save({
         ...draft,
         audience: audience.contacts,
-        status: draft.start ? "Scheduled" : "Running",
+        status: editing ? "Paused" : draft.start ? "Scheduled" : "Running",
       });
   }
   const editStep = (
@@ -180,16 +192,17 @@ export default function Wizard({
           <ArrowLeft size={19} />
         </button>
         <div>
-          <h1>New campaign</h1>
+          <h1>{editing ? "Edit campaign" : "New campaign"}</h1>
           <p>A thoughtful message. The right people. Your timing.</p>
         </div>
-        <Badge>Draft</Badge>
+        <Badge>{editing ? "Paused for editing" : "Draft"}</Badge>
       </div>
       <nav className="stepper" aria-label="Campaign steps">
         {["Audience & Senders", "Email Sequence", "Review & Schedule"].map(
           (t, i) => (
             <button
               key={t}
+              disabled={editing && i === 0}
               className={step === i ? "current" : step > i ? "done" : ""}
               onClick={() => {
                 if (i <= step || (i === step + 1 && !validate(step))) {
@@ -205,6 +218,21 @@ export default function Wizard({
           ),
         )}
       </nav>
+      {editing && (
+        <section className="panel">
+          <Field label="Campaign name">
+            <input
+              value={draft.name}
+              onChange={(e) => patch({ name: e.target.value })}
+            />
+          </Field>
+          <p>
+            Recipients and senders stay fixed. Changes apply only to remaining
+            sends. Completed sends are never reset. Save changes, then resume
+            from the campaign page.
+          </p>
+        </section>
+      )}
       <div className="wizard-grid">
         <div className="wizard-main">
           {step === 0 && (
@@ -486,6 +514,9 @@ export default function Wizard({
                       <button
                         className="icon-button danger"
                         aria-label="Remove follow-up"
+                        disabled={
+                          editing && selected < (original?.steps.length ?? 0)
+                        }
                         onClick={() => {
                           patch({
                             steps: draft.steps.filter((_, i) => i !== selected),
@@ -573,6 +604,81 @@ export default function Wizard({
           {step === 2 && (
             <>
               <section className="panel">
+                <h2>Emails per recipient</h2>
+                <p>
+                  Each count is the total for this campaign, including sends
+                  already completed. One means send once, even after editing.
+                </p>
+                {draft.steps.map((email, index) => (
+                  <div className="review-row" key={index}>
+                    <div>
+                      <strong>
+                        {index === 0 ? "First email" : `Follow-up ${index}`}
+                      </strong>
+                      <p>{email.subject}</p>
+                    </div>
+                    <Field
+                      label={`Times per recipient — ${index === 0 ? "first email" : `follow-up ${index}`}`}
+                    >
+                      <input
+                        type="number"
+                        min="1"
+                        max="10"
+                        value={email.sendCount ?? 1}
+                        onChange={(e) =>
+                          patch({
+                            steps: draft.steps.map((s, i) =>
+                              i === index
+                                ? {
+                                    ...s,
+                                    sendCount: Math.min(
+                                      10,
+                                      Math.max(1, Number(e.target.value)),
+                                    ),
+                                  }
+                                : s,
+                            ),
+                          })
+                        }
+                      />
+                    </Field>
+                    {(email.sendCount ?? 1) > 1 && (
+                      <Field
+                        label={`Days between repeats — email ${index + 1}`}
+                      >
+                        <input
+                          type="number"
+                          min="1"
+                          max="90"
+                          value={email.repeatDelay ?? 1}
+                          onChange={(e) =>
+                            patch({
+                              steps: draft.steps.map((s, i) =>
+                                i === index
+                                  ? {
+                                      ...s,
+                                      repeatDelay: Math.min(
+                                        90,
+                                        Math.max(1, Number(e.target.value)),
+                                      ),
+                                    }
+                                  : s,
+                              ),
+                            })
+                          }
+                        />
+                      </Field>
+                    )}
+                  </div>
+                ))}
+                <p>
+                  Total:{" "}
+                  {draft.steps.reduce((n, s) => n + (s.sendCount ?? 1), 0)}{" "}
+                  emails per recipient, unless they reply, unsubscribe, or
+                  sending fails. The campaign ends when no sends remain.
+                </p>
+              </section>
+              <section className="panel">
                 <div className="section-heading">
                   <div>
                     <h2>A final look before you send</h2>
@@ -587,7 +693,7 @@ export default function Wizard({
                   <Users size={19} />
                   <div className="grow">
                     <strong>
-                      {audience.count.toLocaleString()} recipients
+                      {recipientCount.toLocaleString()} recipients
                     </strong>
                     <small>
                       {draft.groupIds.length} groups · duplicates and exclusions
@@ -818,7 +924,7 @@ export default function Wizard({
             <div>
               <dt>Audience</dt>
               <dd>
-                {audience.count.toLocaleString()}
+                {recipientCount.toLocaleString()}
                 <small>eligible contacts</small>
               </dd>
             </div>
@@ -835,7 +941,7 @@ export default function Wizard({
             <div>
               <dt>Sequence</dt>
               <dd>
-                {draft.steps.length}
+                {draft.steps.reduce((n, s) => n + (s.sendCount ?? 1), 0)}
                 <small>
                   email{draft.steps.length > 1 ? "s" : ""} per recipient
                 </small>
@@ -879,19 +985,23 @@ export default function Wizard({
         <div>
           <button
             onClick={() => {
-              save({ ...draft, audience: audience.contacts, status: "Draft" });
+              save({
+                ...draft,
+                audience: audience.contacts,
+                status: editing ? "Paused" : "Draft",
+              });
               notice("Saving draft to your account…");
             }}
           >
             <Save size={15} />
-            Save as draft
+            {editing ? "Save changes (keep paused)" : "Save as draft"}
           </button>
           <span className="muted saved">
             Draft changes saved to your account
           </span>
         </div>
         <div>
-          {step > 0 && (
+          {step > (editing ? 1 : 0) && (
             <button onClick={() => setStep(step - 1)}>
               <ArrowLeft size={16} />
               Back
@@ -902,9 +1012,11 @@ export default function Wizard({
               ? "Continue to sequence"
               : step === 1
                 ? "Review & schedule"
-                : draft.start
-                  ? "Schedule campaign"
-                  : "Launch campaign"}
+                : editing
+                  ? "Save changes (keep paused)"
+                  : draft.start
+                    ? "Schedule campaign"
+                    : "Launch campaign"}
           </Next>
         </div>
       </footer>

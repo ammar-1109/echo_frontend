@@ -1,3 +1,4 @@
+import { preconditions } from "./api";
 import {
   WorkspacePager,
   RecipientTable,
@@ -166,7 +167,23 @@ export default function App({
     setWizard(true);
     setCampaignId(null);
   }
-  function saveCampaign(c: Campaign) {
+  async function saveCampaign(c: Campaign) {
+    if (c.editingRevision) {
+      try {
+        await operation("mutate", {
+          patch: { campaigns: [c] },
+          ifMatch: { [`campaigns:${c.id}`]: c.editingRevision },
+        });
+        setState((s) => ({ ...s, draft: null }));
+        setWizard(false);
+        setCampaignId(c.id);
+        setTab("Schedule");
+        notice("Changes saved. Campaign remains paused; resume when ready.");
+      } catch (e) {
+        notice(String(e));
+      }
+      return;
+    }
     commit(
       {
         campaigns: state.campaigns.some((x) => x.id === c.id)
@@ -805,6 +822,45 @@ export default function App({
                             </button>
                           )
                         )}
+                        {selectedCampaign.status !== "Draft" &&
+                          selectedCampaign.status !== "Archived" && (
+                            <button
+                              onClick={async () => {
+                                try {
+                                  const patch = {
+                                    campaigns: [
+                                      {
+                                        id: selectedCampaign.id,
+                                        status: "Paused" as const,
+                                      },
+                                    ],
+                                  };
+                                  await operation("mutate", {
+                                    patch,
+                                    ifMatch: preconditions(state, patch),
+                                  });
+                                  setState((s) => ({
+                                    ...s,
+                                    draft: {
+                                      ...(s.campaigns.find(
+                                        (c) => c.id === selectedCampaign.id,
+                                      ) || selectedCampaign),
+                                      status: "Paused",
+                                      editingRevision:
+                                        s.revisions?.[
+                                          `campaigns:${selectedCampaign.id}`
+                                        ],
+                                    },
+                                  }));
+                                  setWizard(true);
+                                } catch (e) {
+                                  notice(String(e));
+                                }
+                              }}
+                            >
+                              Edit campaign
+                            </button>
+                          )}
                         <button
                           className="icon-button"
                           aria-label="Archive campaign"
@@ -936,8 +992,9 @@ export default function App({
                         </section>
                       ))}
                       <p>
-                        Sent content stays unchanged. Duplicate this campaign to
-                        create a new draft.
+                        Sent content stays unchanged. Use Edit campaign to
+                        update remaining sends, or duplicate to create a
+                        separate campaign.
                       </p>
                       <button
                         onClick={() => {
@@ -994,9 +1051,52 @@ export default function App({
                       <p>
                         {selectedCampaign.weekdays
                           ? "Monday through Friday"
-                          : "Every day"}{" "}
-                        · at least {selectedCampaign.interval} seconds between
-                        messages per sender.
+                          : (
+                              selectedCampaign.sendingDays || [
+                                0, 1, 2, 3, 4, 5, 6,
+                              ]
+                            )
+                              .map(
+                                (day) =>
+                                  [
+                                    "Mon",
+                                    "Tue",
+                                    "Wed",
+                                    "Thu",
+                                    "Fri",
+                                    "Sat",
+                                    "Sun",
+                                  ][day],
+                              )
+                              .join(", ")}{" "}
+                        ·{" "}
+                        {selectedCampaign.randomizeInterval
+                          ? `${selectedCampaign.interval}–${selectedCampaign.intervalMax} seconds, randomized`
+                          : `${selectedCampaign.interval} seconds`}{" "}
+                        between messages per sender.
+                      </p>
+                      <h3>Emails per recipient</h3>
+                      {selectedCampaign.steps.map((email, index) => (
+                        <div className="review-row" key={index}>
+                          <div className="grow">
+                            <strong>
+                              {index === 0
+                                ? "First email"
+                                : `Follow-up ${index}`}
+                            </strong>
+                            <p>{email.subject}</p>
+                          </div>
+                          <span>
+                            {email.sendCount ?? 1} time(s) per recipient
+                            {(email.sendCount ?? 1) > 1
+                              ? ` · ${email.repeatDelay ?? 1} day(s) between repeats`
+                              : ""}
+                          </span>
+                        </div>
+                      ))}
+                      <p>
+                        Counts include messages already sent. Editing does not
+                        reset them.
                       </p>
                       <p>
                         Follow-ups stay with their original sender. Paused
