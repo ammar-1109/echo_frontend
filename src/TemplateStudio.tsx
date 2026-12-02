@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Header, Field, download, Badge } from "./ui";
-import EmailPreview from "./EmailPreview";
+import EmailPreview, { emailDocument } from "./EmailPreview";
 import { uid, type Template, type Campaign } from "./model";
 
 const starter =
@@ -206,7 +206,7 @@ export default function TemplateStudio({
                 onClick={() =>
                   download(
                     "echo-template.html",
-                    `<!doctype html><html><head><style>${templateCss(draft)}</style></head><body>${draft.html || ""}</body></html>`,
+                    emailDocument(draft.html || "", templateCss(draft)),
                     "text/html",
                   )
                 }

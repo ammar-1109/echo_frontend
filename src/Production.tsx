@@ -29,12 +29,22 @@ export default function Production() {
       Object.keys(changes(baseline.current, latest.current)).length
     )
       return;
+    const started = baseline.current;
+    busy.current = true;
     try {
-      accept(await api<State>("state"));
+      const server = await api<State>("state");
+      const pending = changes(started, latest.current!);
+      baseline.current = server;
+      latest.current = mergePending(server, pending);
+      setView(latest.current);
       setError("");
     } catch (e) {
       setError(String(e));
+    } finally {
+      busy.current = false;
     }
+    if (Object.keys(changes(baseline.current!, latest.current!)).length)
+      void flush();
   }
   useEffect(() => {
     let live = true;
@@ -71,6 +81,20 @@ export default function Production() {
     },
     [],
   );
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (
+        baseline.current &&
+        latest.current &&
+        Object.keys(changes(baseline.current, latest.current)).length
+      ) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
   async function flush() {
     if (busy.current || !baseline.current || !latest.current) return false;
     const submitted = latest.current;
@@ -92,8 +116,6 @@ export default function Production() {
       setError(
         `Changes were not saved: ${e instanceof Error ? e.message : String(e)}`,
       );
-      latest.current = baseline.current;
-      setView(baseline.current);
       return false;
     } finally {
       busy.current = false;
@@ -120,7 +142,18 @@ export default function Production() {
   async function operation(path: string, data: unknown) {
     if (!(await flush()))
       throw new Error("Resolve pending save errors before continuing.");
-    accept(await api<State>(path, data));
+    const submitted = latest.current!;
+    busy.current = true;
+    try {
+      const server = await api<State>(path, data);
+      const pending = changes(submitted, latest.current!);
+      baseline.current = server;
+      latest.current = mergePending(server, pending);
+      setView(latest.current);
+    } finally {
+      busy.current = false;
+      void flush();
+    }
   }
   if (loading)
     return (
@@ -191,6 +224,23 @@ export default function Production() {
       {error && (
         <div className="server-error" role="alert">
           {error}
+          <button onClick={() => void flush()}>Retry saving</button>
+          <button
+            onClick={() => {
+              if (
+                !busy.current &&
+                baseline.current &&
+                window.confirm("Discard unsaved workspace changes?")
+              ) {
+                if (timer.current) clearTimeout(timer.current);
+                accept(baseline.current);
+                setSaving(false);
+                setError("");
+              }
+            }}
+          >
+            Discard changes
+          </button>
           <button onClick={() => setError("")}>Dismiss</button>
         </div>
       )}

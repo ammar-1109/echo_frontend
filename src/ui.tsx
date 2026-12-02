@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useId, type ReactNode } from "react";
 import { X, Search, RefreshCw, Inbox, ArrowRight } from "lucide-react";
 export function Badge({
   children,
@@ -114,6 +114,7 @@ export function Drawer({
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const el = ref.current;
     el?.showModal();
@@ -122,6 +123,7 @@ export function Drawer({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
       className="drawer"
       onCancel={close}
       onClick={(e) => {
@@ -133,7 +135,7 @@ export function Drawer({
     >
       <header>
         <div>
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           {description && <p>{description}</p>}
         </div>
         <button

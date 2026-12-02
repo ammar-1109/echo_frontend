@@ -182,13 +182,7 @@ export default function App({
   const scopedSenders = isAdmin
     ? state.senders
     : state.senders.filter((s) => account.senderIds.includes(s.id));
-  const scopedCampaigns = isAdmin
-    ? state.campaigns
-    : state.campaigns.filter(
-        (c) =>
-          c.senderIds.length > 0 &&
-          c.senderIds.every((id) => account.senderIds.includes(id)),
-      );
+  const scopedCampaigns = state.campaigns; // The API already applies owner visibility.
   const scopeState = { ...state, senders: scopedSenders };
   const conversations = replyOnly(state.conversations, scopedCampaigns);
   const totals = useMemo(
@@ -1302,24 +1296,48 @@ export default function App({
                     title={selectedGroup.name}
                     description={`${selectedGroup.contacts.length.toLocaleString()} contacts · ${selectedGroup.description}`}
                     action={
-                      <button
-                        onClick={() =>
-                          download(
-                            "contacts.csv",
-                            "email,name,company\n" +
-                              selectedGroup.contacts
-                                .map((c) =>
-                                  [c.email, c.name, c.company]
-                                    .map(csvCell)
-                                    .join(","),
-                                )
-                                .join("\n"),
-                          )
-                        }
-                      >
-                        <Download size={16} />
-                        Export CSV
-                      </button>
+                      <>
+                        <button
+                          onClick={async () => {
+                            if (
+                              !window.confirm(
+                                "Delete this recipient group? Campaign history and global opt-outs will be kept.",
+                              )
+                            )
+                              return;
+                            try {
+                              await operation(
+                                `groups/${selectedGroup.id}/delete`,
+                                {},
+                              );
+                              setGroupId(null);
+                              notice("Recipient group deleted.");
+                            } catch (error) {
+                              notice(String(error));
+                            }
+                          }}
+                        >
+                          Delete group
+                        </button>
+                        <button
+                          onClick={() =>
+                            download(
+                              "contacts.csv",
+                              "email,name,company\n" +
+                                selectedGroup.contacts
+                                  .map((c) =>
+                                    [c.email, c.name, c.company]
+                                      .map(csvCell)
+                                      .join(","),
+                                  )
+                                  .join("\n"),
+                            )
+                          }
+                        >
+                          <Download size={16} />
+                          Export CSV
+                        </button>
+                      </>
                     }
                   />
                   <Toolbar
@@ -1726,13 +1744,15 @@ export default function App({
                     title="Respect every preference"
                     description="These contacts are excluded from every campaign, including new imports."
                     action={
-                      <button
-                        className="primary"
-                        onClick={() => setModal({ kind: "suppress" })}
-                      >
-                        <Plus size={16} />
-                        Block address
-                      </button>
+                      isAdmin && (
+                        <button
+                          className="primary"
+                          onClick={() => setModal({ kind: "suppress" })}
+                        >
+                          <Plus size={16} />
+                          Block address
+                        </button>
+                      )
                     }
                   />
                   <Toolbar
