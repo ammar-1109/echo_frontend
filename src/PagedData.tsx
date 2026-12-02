@@ -58,9 +58,22 @@ export function RecipientTable({
   id: string;
 }) {
   const [search, setSearch] = useState("");
+  const [refresh, setRefresh] = useState(0);
   const [page, setPage] = useState(0);
   const [data, setData] = useState<{
-    items: (Contact & { blocked: boolean })[];
+    items: (Contact & {
+      blocked: boolean;
+      replied?: boolean;
+      stopped?: boolean;
+      deliveries?: {
+        id: string;
+        step: number;
+        occurrence: number;
+        status: string;
+        sentAt: string | null;
+        error: string;
+      }[];
+    })[];
     pagination: PageInfo;
   } | null>(null);
   const [error, setError] = useState("");
@@ -89,7 +102,7 @@ export function RecipientTable({
       live = false;
       clearTimeout(timer);
     };
-  }, [id, kind, page, search]);
+  }, [id, kind, page, search, refresh]);
   return (
     <section className="panel">
       <div className="toolbar">
@@ -106,6 +119,15 @@ export function RecipientTable({
           Export all contacts
         </a>
       </div>
+      <button disabled={loading} onClick={() => setRefresh((n) => n + 1)}>
+        Refresh status
+      </button>
+      {kind === "campaigns" && (
+        <p>
+          Delivery and bounce reports depend on the provider. A reply is shown
+          separately; no report means delivery is unconfirmed.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {loading ? (
         <p role="status">Loading recipients…</p>
@@ -118,6 +140,7 @@ export function RecipientTable({
                 <th>Email</th>
                 <th>Company</th>
                 <th>Status</th>
+                {kind === "campaigns" && <th>Email delivery</th>}
               </tr>
             </thead>
             <tbody>
@@ -126,7 +149,36 @@ export function RecipientTable({
                   <td>{c.name}</td>
                   <td>{c.email}</td>
                   <td>{c.company}</td>
-                  <td>{c.blocked ? "Suppressed" : "Available"}</td>
+                  <td>
+                    {c.blocked
+                      ? "Suppressed"
+                      : c.replied
+                        ? "Replied"
+                        : c.stopped
+                          ? "Stopped"
+                          : "Available"}
+                  </td>
+                  {kind === "campaigns" && (
+                    <td>
+                      {c.deliveries?.map((d) => (
+                        <div key={d.id}>
+                          <strong>
+                            {d.step === 0
+                              ? "First email"
+                              : `Follow-up ${d.step}`}{" "}
+                            · {d.occurrence}
+                          </strong>
+                          <p>
+                            {d.status}
+                            {d.sentAt
+                              ? ` · ${new Date(d.sentAt).toLocaleString()}`
+                              : ""}
+                          </p>
+                          {d.error && <small>{d.error}</small>}
+                        </div>
+                      ))}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

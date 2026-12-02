@@ -216,8 +216,17 @@ export default function App({
           replies: a.replies + c.replies,
           bounced: a.bounced + c.bounced,
           confirmed: a.confirmed + c.confirmed,
+          deliveryReported: a.deliveryReported + (c.deliveryReported ?? 0),
+          bounceReported: a.bounceReported + (c.bounceReported ?? 0),
         }),
-        { sent: 0, replies: 0, bounced: 0, confirmed: 0 },
+        {
+          sent: 0,
+          replies: 0,
+          bounced: 0,
+          confirmed: 0,
+          deliveryReported: 0,
+          bounceReported: 0,
+        },
       ),
     [scopedCampaigns, state.metrics],
   );
@@ -680,20 +689,23 @@ export default function App({
                       <h2>Clear reporting. No guesswork.</h2>
                       <p>
                         Sent means your provider accepted the email. We only
-                        mark delivery confirmed when there’s evidence.
+                        show delivery reports when they arrive. A report does
+                        not prove the email was read.
                       </p>
                       <div className="delivery-counts">
                         <span>
-                          <b>{totals.confirmed}</b>Confirmed
+                          <b>{totals.deliveryReported ?? 0}</b>Delivery reported
                         </span>
                         <span>
                           <b>
-                            {totals.sent - totals.confirmed - totals.bounced}
+                            {totals.sent -
+                              (totals.deliveryReported ?? 0) -
+                              (totals.bounceReported ?? 0)}
                           </b>
                           Unconfirmed
                         </span>
                         <span>
-                          <b>{totals.bounced}</b>Bounced
+                          <b>{totals.bounceReported ?? 0}</b>Bounce reported
                         </span>
                       </div>
                       <button
@@ -908,13 +920,19 @@ export default function App({
                           <small>May overlap delivery outcomes</small>
                         </div>
                         <div>
-                          <span>Confirmed</span>
-                          <strong>{selectedCampaign.confirmed}</strong>
-                          <small>Positive delivery evidence</small>
+                          <span>Delivery reported</span>
+                          <strong>
+                            {selectedCampaign.deliveryReported ?? 0}
+                          </strong>
+                          <small>
+                            Matched report; not independently verified
+                          </small>
                         </div>
                         <div>
-                          <span>Bounced</span>
-                          <strong>{selectedCampaign.bounced}</strong>
+                          <span>Bounce reported</span>
+                          <strong>
+                            {selectedCampaign.bounceReported ?? 0}
+                          </strong>
                           <small>Reported after acceptance</small>
                         </div>
                       </div>
@@ -942,8 +960,8 @@ export default function App({
                           <span className="grow">Delivery unconfirmed</span>
                           <strong>
                             {selectedCampaign.accepted -
-                              selectedCampaign.confirmed -
-                              selectedCampaign.bounced}
+                              (selectedCampaign.deliveryReported ?? 0) -
+                              (selectedCampaign.bounceReported ?? 0)}
                           </strong>
                         </div>
                         <p>
@@ -954,7 +972,7 @@ export default function App({
                           onClick={() =>
                             download(
                               "campaign-report.csv",
-                              `Campaign,Accepted,Confirmed,Bounced,Unconfirmed,Replies\n${csvCell(selectedCampaign.name)},${selectedCampaign.accepted},${selectedCampaign.confirmed},${selectedCampaign.bounced},${selectedCampaign.accepted - selectedCampaign.confirmed - selectedCampaign.bounced},${selectedCampaign.replies}`,
+                              `Campaign,Accepted,Delivery reported,Bounce reported,Unconfirmed,Replies\n${csvCell(selectedCampaign.name)},${selectedCampaign.accepted},${selectedCampaign.deliveryReported ?? 0},${selectedCampaign.bounceReported ?? 0},${selectedCampaign.accepted - (selectedCampaign.deliveryReported ?? 0) - (selectedCampaign.bounceReported ?? 0)},${selectedCampaign.replies}`,
                             )
                           }
                         >

@@ -11,8 +11,11 @@ export default function Charts({
   const [mode, setMode] = useState<"Volume" | "Replies">("Volume");
   const [active, setActive] = useState<number | null>(null);
   const total = campaigns.reduce((n, c) => n + c.accepted, 0);
-  const confirmed = campaigns.reduce((n, c) => n + c.confirmed, 0);
-  const bounced = campaigns.reduce((n, c) => n + c.bounced, 0);
+  const confirmed = campaigns.reduce(
+    (n, c) => n + (c.deliveryReported ?? 0),
+    0,
+  );
+  const bounced = campaigns.reduce((n, c) => n + (c.bounceReported ?? 0), 0);
   const unknown = Math.max(0, total - confirmed - bounced);
   const values = Array.from({ length: 24 }, (_, i) => {
     const h = hourly.find((h) => h.hour === i);
@@ -75,7 +78,7 @@ export default function Charts({
         <div
           className="donut"
           role="img"
-          aria-label={`${confirmed} confirmed, ${unknown} unconfirmed, ${bounced} bounced`}
+          aria-label={`${confirmed} delivery reported, ${unknown} unconfirmed, ${bounced} bounce reported`}
           style={{
             background: total
               ? `conic-gradient(#71c6aa 0 ${(confirmed / total) * 100}%,#697894 ${(confirmed / total) * 100}% ${((confirmed + unknown) / total) * 100}%,#f17b8e ${((confirmed + unknown) / total) * 100}% 100%)`
@@ -89,9 +92,9 @@ export default function Charts({
         </div>
         <div className="chart-legend">
           {[
-            ["Confirmed", confirmed, "#71c6aa"],
+            ["Delivery reported", confirmed, "#71c6aa"],
             ["Unconfirmed", unknown, "#697894"],
-            ["Bounced", bounced, "#f17b8e"],
+            ["Bounce reported", bounced, "#f17b8e"],
           ].map(([label, value, color]) => (
             <div key={label}>
               <i style={{ background: String(color) }} />

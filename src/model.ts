@@ -83,6 +83,8 @@ export type Campaign = {
   accepted: number;
   replies: number;
   bounced: number;
+  deliveryReported?: number;
+  bounceReported?: number;
   confirmed: number;
   created: string;
 };
@@ -126,6 +128,8 @@ export type State = {
   metrics?: {
     sent: number;
     replies: number;
+    deliveryReported?: number;
+    bounceReported?: number;
     confirmed: number;
     bounced: number;
     activeCampaigns: number;
