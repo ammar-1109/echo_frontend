@@ -115,15 +115,21 @@ export function Drawer({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const descriptionId = useId();
   useEffect(() => {
     const el = ref.current;
+    const opener = document.activeElement;
     el?.showModal();
-    return () => el?.close();
+    return () => {
+      el?.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
   }, []);
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
       className="drawer"
       onCancel={close}
       onClick={(e) => {
@@ -136,7 +142,7 @@ export function Drawer({
       <header>
         <div>
           <h2 id={titleId}>{title}</h2>
-          {description && <p>{description}</p>}
+          {description && <p id={descriptionId}>{description}</p>}
         </div>
         <button
           className="icon-button"

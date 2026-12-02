@@ -34,6 +34,8 @@ export type Contact = {
   lastContact?: string;
 };
 export type Group = {
+  contactCount?: number;
+  revision?: number;
   id: string;
   name: string;
   description: string;
@@ -54,6 +56,8 @@ export type Step = EmailDesign & {
   delay: number;
 };
 export type Campaign = {
+  audienceCount?: number;
+  preparationStatus?: string;
   hourly?: { hour: number; sent: number; replies: number }[];
   id: string;
   name: string;
@@ -84,6 +88,7 @@ export type Message = {
   time: string;
 };
 export type Conversation = {
+  messageCount?: number;
   id: string;
   campaignId: string;
   contact: Contact;
@@ -111,6 +116,15 @@ export type Template = EmailDesign & {
   body: string;
 };
 export type State = {
+  pagination?: Record<string, { page: number; total: number; size: number }>;
+  metrics?: {
+    sent: number;
+    replies: number;
+    confirmed: number;
+    bounced: number;
+    activeCampaigns: number;
+  };
+  revisions?: Record<string, string>;
   currentAccountId?: string;
   hourly?: { hour: number; sent: number; replies: number }[];
   queue?: {
@@ -173,7 +187,7 @@ export function eligibleAudience(
 export function estimateDays(
   recipients: number,
   steps: Step[],
-  senders: Sender[],
+  senders: Pick<Sender, "status" | "limit">[],
   interval = 90,
   windowStart = "09:00",
   windowEnd = "17:00",

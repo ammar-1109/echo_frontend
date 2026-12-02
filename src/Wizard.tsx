@@ -1,6 +1,8 @@
+import { WorkspacePager } from "./PagedData";
 import EmailPreview from "./EmailPreview";
 import { templateCss } from "./TemplateStudio";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "./api";
 import {
   ArrowLeft,
   Check,
@@ -15,14 +17,10 @@ import {
   Save,
   CalendarDays,
 } from "lucide-react";
-import {
-  eligibleAudience,
-  estimateDays,
-  type State,
-  type Campaign,
-} from "./model";
+import { estimateDays, type State, type Campaign, type Sender } from "./model";
 import { Badge, Field, Drawer, Next } from "./ui";
 type Props = {
+  loadPage?: (path: string, data: unknown) => Promise<void>;
   state: State;
   draft: Campaign;
   update: (c: Campaign) => void;
@@ -33,6 +31,7 @@ type Props = {
   notice: (s: string) => void;
 };
 export default function Wizard({
+  loadPage,
   state,
   draft,
   update,
@@ -47,17 +46,57 @@ export default function Wizard({
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
   const patch = (p: Partial<Campaign>) => update({ ...draft, ...p });
-  const audience = eligibleAudience(
-    state.groups,
-    draft.groupIds,
-    state.suppression,
-    draft.excludeRecent,
-  );
-  const senders = state.senders.filter(
-    (s) => draft.senderIds.includes(s.id) && s.status === "Ready",
-  );
+  const [audience, setAudience] = useState<{
+    count: number;
+    senders?: Pick<Sender, "id" | "email" | "status" | "limit">[];
+    contacts: Campaign["audience"];
+    duplicates: number;
+    excluded: number;
+    startUtc?: string | null;
+  }>({ count: 0, contacts: [], duplicates: 0, excluded: 0 });
+  const [audienceReady, setAudienceReady] = useState(false);
+  const [audienceError, setAudienceError] = useState("");
+  const audienceKey = JSON.stringify({
+    groupIds: draft.groupIds,
+    senderIds: draft.senderIds,
+    excludeRecent: draft.excludeRecent,
+    timezone: draft.timezone,
+    start: draft.start,
+  });
+  const [resolvedAudienceKey, setResolvedAudienceKey] = useState("");
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      setAudienceReady(false);
+      void api<typeof audience>("audience/preview", JSON.parse(audienceKey))
+        .then((result) => {
+          if (live) {
+            setAudience(result);
+            setResolvedAudienceKey(audienceKey);
+            setAudienceReady(true);
+            setAudienceError("");
+          }
+        })
+        .catch((error) => {
+          if (live) {
+            setAudienceError(String(error));
+            setAudienceReady(false);
+          }
+        });
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [audienceKey]);
+  const previewCurrent = audienceReady && resolvedAudienceKey === audienceKey;
+  const senders =
+    audience.senders ??
+    state.senders.filter(
+      (s) => draft.senderIds.includes(s.id) && s.status === "Ready",
+    );
   const days = estimateDays(
-    audience.contacts.length,
+    audience.count,
     draft.steps,
     senders,
     draft.interval,
@@ -67,10 +106,9 @@ export default function Wizard({
   const toggle = (ids: string[], id: string) =>
     ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
   function validate(n: number) {
-    if (
-      n >= 0 &&
-      (!draft.name.trim() || !audience.contacts.length || !senders.length)
-    )
+    if (!previewCurrent)
+      return audienceError || "Wait for the audience check to finish.";
+    if (n >= 0 && (!draft.name.trim() || !audience.count || !senders.length))
       return "Add a name, an eligible audience, and at least one ready sender.";
     if (n >= 1 && draft.steps.some((s) => !s.subject.trim() || !s.body.trim()))
       return "Every email needs a subject and message.";
@@ -81,8 +119,7 @@ export default function Wizard({
         !draft.timezone.trim())
     )
       return "Check your sending hours, time zone, and timing.";
-    if (n === 2 && draft.start && Date.parse(draft.start) <= Date.now())
-      return "Choose a start time in the future, or clear it to start now.";
+
     return "";
   }
   function next() {
@@ -108,6 +145,26 @@ export default function Wizard({
     });
   return (
     <div className="wizard">
+      {loadPage && (
+        <>
+          <WorkspacePager state={state} collection="groups" load={loadPage} />
+          <WorkspacePager state={state} collection="senders" load={loadPage} />
+        </>
+      )}
+      {audienceError && (
+        <p className="error-banner" role="alert">
+          {audienceError}
+        </p>
+      )}
+      {!previewCurrent && !audienceError && (
+        <p role="status">Checking eligible recipients…</p>
+      )}
+      {audience.startUtc && (
+        <p>
+          Scheduled in {draft.timezone}: {audience.startUtc}. Duration is an
+          estimate; eligibility is checked again at launch.
+        </p>
+      )}
       <div className="wizard-title">
         <button
           className="icon-button"
@@ -187,7 +244,7 @@ export default function Wizard({
                         <small>{g.description}</small>
                       </span>
                       <span className="count">
-                        {g.contacts.length.toLocaleString()}
+                        {(g.contactCount ?? g.contacts.length).toLocaleString()}
                         <small>contacts</small>
                       </span>
                     </label>
@@ -453,7 +510,7 @@ export default function Wizard({
                   <Users size={19} />
                   <div className="grow">
                     <strong>
-                      {audience.contacts.length.toLocaleString()} recipients
+                      {audience.count.toLocaleString()} recipients
                     </strong>
                     <small>
                       {draft.groupIds.length} groups · duplicates and exclusions
@@ -588,7 +645,7 @@ export default function Wizard({
             <div>
               <dt>Audience</dt>
               <dd>
-                {audience.contacts.length.toLocaleString()}
+                {audience.count.toLocaleString()}
                 <small>eligible contacts</small>
               </dd>
             </div>

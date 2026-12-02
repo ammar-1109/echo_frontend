@@ -12,3 +12,5 @@ work/
 outputs/
 *.pem
 *.key
+playwright-report/
+test-results/

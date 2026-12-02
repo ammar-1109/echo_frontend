@@ -1,3 +1,8 @@
+import {
+  WorkspacePager,
+  RecipientTable,
+  ConversationMessages,
+} from "./PagedData";
 import Charts from "./Charts";
 import TemplateStudio from "./TemplateStudio";
 import EmailPreview from "./EmailPreview";
@@ -33,7 +38,6 @@ import {
   Archive,
   MessageSquare,
   Search,
-  MoreHorizontal,
   LogOut,
   Lock,
   SlidersHorizontal,
@@ -122,7 +126,6 @@ export default function App({
     null,
   );
   const accountId = state.currentAccountId!;
-  const [pagination, setPagination] = useState(0);
   const account =
     state.accounts.find((a) => a.id === accountId) || state.accounts[0];
   const isAdmin = account.role === "Admin";
@@ -141,7 +144,7 @@ export default function App({
     setSearch("");
     setFilter("All");
     setTab("Overview");
-    setPagination(0);
+
     setMobile(false);
   }
   function commit(patch: Partial<State>, message: string) {
@@ -184,9 +187,12 @@ export default function App({
     : state.senders.filter((s) => account.senderIds.includes(s.id));
   const scopedCampaigns = state.campaigns; // The API already applies owner visibility.
   const scopeState = { ...state, senders: scopedSenders };
-  const conversations = replyOnly(state.conversations, scopedCampaigns);
+  const conversations = state.pagination
+    ? state.conversations
+    : replyOnly(state.conversations, scopedCampaigns);
   const totals = useMemo(
     () =>
+      state.metrics ??
       scopedCampaigns.reduce(
         (a, c) => ({
           sent: a.sent + c.accepted,
@@ -196,13 +202,27 @@ export default function App({
         }),
         { sent: 0, replies: 0, bounced: 0, confirmed: 0 },
       ),
-    [scopedCampaigns],
+    [scopedCampaigns, state.metrics],
   );
   const selectedCampaign = scopedCampaigns.find((c) => c.id === campaignId);
   const selectedGroup = state.groups.find((g) => g.id === groupId);
   const match = (s: string) => s.toLowerCase().includes(search.toLowerCase());
 
   function updateCampaign(c: Campaign, status: Campaign["status"]) {
+    if (
+      (status === "Running" || status === "Scheduled") &&
+      c.senderIds.some(
+        (id) =>
+          !scopedSenders.some(
+            (sender) => sender.id === id && sender.status === "Ready",
+          ),
+      )
+    ) {
+      notice(
+        "Ask your administrator to restore access or reconnect the campaign’s senders before resuming.",
+      );
+      return;
+    }
     commit(
       {
         campaigns: state.campaigns.map((x) =>
@@ -282,7 +302,10 @@ export default function App({
                 <td>
                   <Badge tone={tone(c.status)}>{c.status}</Badge>
                 </td>
-                <td>{c.audience.length.toLocaleString() || "—"}</td>
+                <td>
+                  {(c.audienceCount ?? c.audience.length).toLocaleString() ||
+                    "—"}
+                </td>
                 <td>{c.accepted.toLocaleString()}</td>
                 <td>{c.replies}</td>
                 <td>
@@ -440,14 +463,33 @@ export default function App({
           </div>
         </header>
         <main>
-          {false && (
-            <div role="alert" className="error-banner">
-              Changes are being saved.
-            </div>
+          {!wizard && (
+            <WorkspacePager
+              state={state}
+              collection={
+                (
+                  {
+                    Overview: "campaigns",
+                    Campaigns: "campaigns",
+                    "Recipient Groups": "groups",
+                    "Sender Accounts": "senders",
+                    Templates: "templates",
+                    Inbox: "conversations",
+                    "Sending Queue": "queue",
+                    "Suppression List": "suppression",
+                    Access: "accounts",
+                    Settings: "accounts",
+                  } as const
+                )[page]
+              }
+              load={operation}
+            />
           )}
+
           {wizard && state.draft ? (
             <Wizard
               state={scopeState}
+              loadPage={operation}
               draft={state.draft}
               update={(draft) => setState((s) => ({ ...s, draft }))}
               save={saveCampaign}
@@ -502,10 +544,9 @@ export default function App({
                     <div>
                       <span>Active campaigns</span>
                       <strong>
-                        {
+                        {state.metrics?.activeCampaigns ??
                           scopedCampaigns.filter((c) => c.status === "Running")
-                            .length
-                        }
+                            .length}
                       </strong>
                       <small>Sending at your chosen pace</small>
                     </div>
@@ -721,7 +762,7 @@ export default function App({
                   </button>
                   <Header
                     title={selectedCampaign.name}
-                    description={`${selectedCampaign.audience.length.toLocaleString()} recipients · ${selectedCampaign.senderIds.length} sender accounts`}
+                    description={`${(selectedCampaign.audienceCount ?? selectedCampaign.audience.length).toLocaleString()} recipients · ${selectedCampaign.senderIds.length} sender accounts · ${selectedCampaign.preparationStatus === "pending" ? "Preparing email content before sending" : selectedCampaign.preparationStatus === "failed" ? "Preparation failed — review the template and create a replacement campaign" : "Content ready"}`}
                     action={
                       <>
                         <Badge tone={tone(selectedCampaign.status)}>
@@ -789,7 +830,7 @@ export default function App({
                     active={tab}
                     set={(t) => {
                       setTab(t);
-                      setPagination(0);
+
                       setSearch("");
                     }}
                   />
@@ -829,14 +870,15 @@ export default function App({
                         </h2>
                         <p>
                           {selectedCampaign.accepted} accepted of{" "}
-                          {selectedCampaign.audience.length} recipients.
-                          Follow-up messages are counted separately in a
-                          production delivery report.
+                          {selectedCampaign.audienceCount ??
+                            selectedCampaign.audience.length}{" "}
+                          recipients. Follow-up messages are counted separately
+                          in a production delivery report.
                         </p>
                         <div className="progress-track">
                           <span
                             style={{
-                              width: `${selectedCampaign.audience.length ? (selectedCampaign.accepted / selectedCampaign.audience.length) * 100 : 0}%`,
+                              width: `${(selectedCampaign.audienceCount ?? selectedCampaign.audience.length) ? (selectedCampaign.accepted / (selectedCampaign.audienceCount ?? selectedCampaign.audience.length)) * 100 : 0}%`,
                             }}
                           />
                         </div>
@@ -867,101 +909,11 @@ export default function App({
                     </>
                   )}
                   {tab === "Recipients" && (
-                    <>
-                      <Toolbar
-                        search={search}
-                        onSearch={(s) => {
-                          setSearch(s);
-                          setPagination(0);
-                        }}
-                        refresh={refresh}
-                      />
-                      <section className="panel flush">
-                        <div className="table-wrap">
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>Recipient</th>
-                                <th>Company</th>
-                                <th>Eligibility</th>
-                                <th />
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {selectedCampaign.audience
-                                .filter((c) => match(c.email + " " + c.name))
-                                .slice(pagination * 12, pagination * 12 + 12)
-                                .map((c) => (
-                                  <tr key={c.id}>
-                                    <td>
-                                      <strong>{c.name}</strong>
-                                      <small>{c.email}</small>
-                                    </td>
-                                    <td>{c.company || "—"}</td>
-                                    <td>
-                                      <Badge
-                                        tone={
-                                          state.suppression.some(
-                                            (s) => s.email === c.email,
-                                          )
-                                            ? "amber"
-                                            : "neutral"
-                                        }
-                                      >
-                                        {state.suppression.some(
-                                          (s) => s.email === c.email,
-                                        )
-                                          ? "Suppressed"
-                                          : state.conversations.some(
-                                                (t) =>
-                                                  t.contact.email === c.email &&
-                                                  t.campaignId ===
-                                                    selectedCampaign.id,
-                                              )
-                                            ? "Replied"
-                                            : "Enrolled"}
-                                      </Badge>
-                                    </td>
-                                    <td>
-                                      <button
-                                        className="text-button"
-                                        onClick={() =>
-                                          setDetail({
-                                            title: c.name,
-                                            body: `${c.email}\nCampaign: ${selectedCampaign.name}\nSender assignment occurs at dispatch.\n\nDelivery evidence is collected from matched mailbox reports. Absence of a bounce does not prove inbox delivery.`,
-                                          })
-                                        }
-                                      >
-                                        Details
-                                      </button>
-                                    </td>
-                                  </tr>
-                                ))}
-                            </tbody>
-                          </table>
-                        </div>
-                        <div className="pagination">
-                          <span>Page {pagination + 1}</span>
-                          <button
-                            disabled={!pagination}
-                            onClick={() => setPagination(pagination - 1)}
-                          >
-                            Previous
-                          </button>
-                          <button
-                            disabled={
-                              (pagination + 1) * 12 >=
-                              selectedCampaign.audience.filter((c) =>
-                                match(c.email + " " + c.name),
-                              ).length
-                            }
-                            onClick={() => setPagination(pagination + 1)}
-                          >
-                            Next
-                          </button>
-                        </div>
-                      </section>
-                    </>
+                    <RecipientTable
+                      key={selectedCampaign.id}
+                      kind="campaigns"
+                      id={selectedCampaign.id}
+                    />
                   )}
                   {tab === "Sequence" && (
                     <div className="sequence-cards">
@@ -1270,7 +1222,9 @@ export default function App({
                           <footer>
                             <span>
                               <strong>
-                                {g.contacts.length.toLocaleString()}
+                                {(
+                                  g.contactCount ?? g.contacts.length
+                                ).toLocaleString()}
                               </strong>{" "}
                               contacts
                             </span>
@@ -1294,7 +1248,7 @@ export default function App({
                   </button>
                   <Header
                     title={selectedGroup.name}
-                    description={`${selectedGroup.contacts.length.toLocaleString()} contacts · ${selectedGroup.description}`}
+                    description={`${(selectedGroup.contactCount ?? selectedGroup.contacts.length).toLocaleString()} contacts · ${selectedGroup.description}`}
                     action={
                       <>
                         <button
@@ -1319,123 +1273,20 @@ export default function App({
                         >
                           Delete group
                         </button>
-                        <button
-                          onClick={() =>
-                            download(
-                              "contacts.csv",
-                              "email,name,company\n" +
-                                selectedGroup.contacts
-                                  .map((c) =>
-                                    [c.email, c.name, c.company]
-                                      .map(csvCell)
-                                      .join(","),
-                                  )
-                                  .join("\n"),
-                            )
-                          }
+                        <a
+                          href={`/api/read/groups/${selectedGroup.id}/export/`}
+                          download
                         >
-                          <Download size={16} />
                           Export CSV
-                        </button>
+                        </a>
                       </>
                     }
                   />
-                  <Toolbar
-                    search={search}
-                    onSearch={(s) => {
-                      setSearch(s);
-                      setPagination(0);
-                    }}
-                    refresh={refresh}
+                  <RecipientTable
+                    key={selectedGroup.id}
+                    kind="groups"
+                    id={selectedGroup.id}
                   />
-                  <section className="panel flush">
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Contact</th>
-                            <th>Company</th>
-                            <th>Status</th>
-                            <th />
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {selectedGroup.contacts
-                            .filter((c) => match(c.email + c.name + c.company))
-                            .slice(pagination * 12, pagination * 12 + 12)
-                            .map((c) => (
-                              <tr key={c.id}>
-                                <td>
-                                  <strong>{c.name}</strong>
-                                  <small>{c.email}</small>
-                                </td>
-                                <td>{c.company || "—"}</td>
-                                <td>
-                                  <Badge
-                                    tone={
-                                      state.suppression.some(
-                                        (s) => s.email === c.email,
-                                      )
-                                        ? "amber"
-                                        : "neutral"
-                                    }
-                                  >
-                                    {state.suppression.some(
-                                      (s) => s.email === c.email,
-                                    )
-                                      ? "Suppressed"
-                                      : "Available"}
-                                  </Badge>
-                                </td>
-                                <td>
-                                  <button
-                                    className="icon-button"
-                                    aria-label={`Inspect ${c.email}`}
-                                    onClick={() =>
-                                      setDetail({
-                                        title: c.name,
-                                        body: `${c.email}\n${c.company}\n\nMember of ${state.groups
-                                          .filter((g) =>
-                                            g.contacts.some(
-                                              (p) => p.email === c.email,
-                                            ),
-                                          )
-                                          .map((g) => g.name)
-                                          .join(
-                                            ", ",
-                                          )}.\n\nEmail format is not proof that a mailbox exists.`,
-                                      })
-                                    }
-                                  >
-                                    <MoreHorizontal size={18} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="pagination">
-                      <span>Page {pagination + 1}</span>
-                      <button
-                        disabled={!pagination}
-                        onClick={() => setPagination(pagination - 1)}
-                      >
-                        Previous
-                      </button>
-                      <button
-                        disabled={
-                          (pagination + 1) * 12 >=
-                          selectedGroup.contacts.filter((c) =>
-                            match(c.email + c.name + c.company),
-                          ).length
-                        }
-                        onClick={() => setPagination(pagination + 1)}
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </section>
                 </>
               )}
               {page === "Templates" && (
@@ -1581,29 +1432,11 @@ export default function App({
                             }
                             <span>Follow-ups stopped</span>
                           </div>
-                          <div className="messages">
-                            {currentConversation.messages.map((m) => (
-                              <article
-                                className={`message ${m.direction}`}
-                                key={m.id}
-                              >
-                                <div>
-                                  <strong>
-                                    {m.direction === "out"
-                                      ? "You"
-                                      : currentConversation.contact.name}
-                                  </strong>
-                                  <small>{m.time}</small>
-                                </div>
-                                <p>{m.body}</p>
-                                {m.direction === "out" && (
-                                  <small className="message-state">
-                                    {m.status || "Accepted by provider"}
-                                  </small>
-                                )}
-                              </article>
-                            ))}
-                          </div>
+                          <ConversationMessages
+                            key={currentConversation.id}
+                            id={currentConversation.id}
+                            name={currentConversation.contact.name}
+                          />
                           <form
                             className="reply-composer"
                             onSubmit={(e) => {
@@ -1978,7 +1811,7 @@ export default function App({
                       <button
                         onClick={() =>
                           download(
-                            "echo-workspace.json",
+                            "echo-workspace-view.json",
                             JSON.stringify(
                               state,
                               (key, value) =>
@@ -1992,7 +1825,7 @@ export default function App({
                         }
                       >
                         <Download size={16} />
-                        Export workspace
+                        Export current view
                       </button>
                       <p>
                         Database backups and credential-key recovery are managed

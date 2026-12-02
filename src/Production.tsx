@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 import App from "./App";
-import { api, changes, mergePending } from "./api";
+import { api, ApiError, changes, preconditions, reconcile } from "./api";
 import type { State } from "./model";
 import { Field } from "./ui";
 
@@ -15,35 +15,66 @@ export default function Production() {
   const baseline = useRef<State | null>(null);
   const latest = useRef<State | null>(null);
   const busy = useRef(false);
+  const closing = useRef(false);
+  const failed = useRef(false);
+  const generation = useRef(0);
+  const recovering = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const accept = (value: State) => {
     baseline.current = value;
     latest.current = value;
     setView(value);
   };
+  async function recoverSession(e: unknown, epoch: number) {
+    if (!(e instanceof ApiError) || e.status !== 403) return;
+    try {
+      const session = await api<{ authenticated: boolean }>("session");
+      if (!session.authenticated && generation.current === epoch) {
+        recovering.current = true;
+        const account = latest.current?.accounts.find(
+          (a) => a.id === latest.current?.currentAccountId,
+        );
+        setEmail(account?.email ?? "");
+        setAuthenticated(false);
+      }
+    } catch {
+      /* Keep the pending edit and original failure when offline. */
+    }
+  }
   async function refresh() {
     if (
       busy.current ||
+      closing.current ||
+      failed.current ||
       !latest.current ||
       !baseline.current ||
       Object.keys(changes(baseline.current, latest.current)).length
     )
       return;
     const started = baseline.current;
+    const epoch = generation.current;
     busy.current = true;
     try {
       const server = await api<State>("state");
-      const pending = changes(started, latest.current!);
+      if (generation.current !== epoch) return;
+      const merged = reconcile(server, started, latest.current!);
       baseline.current = server;
-      latest.current = mergePending(server, pending);
+      latest.current = merged;
       setView(latest.current);
       setError("");
     } catch (e) {
+      if (generation.current !== epoch) return;
+      failed.current = true;
       setError(String(e));
+      await recoverSession(e, epoch);
     } finally {
-      busy.current = false;
+      if (generation.current === epoch) busy.current = false;
     }
-    if (Object.keys(changes(baseline.current!, latest.current!)).length)
+    if (
+      generation.current === epoch &&
+      !failed.current &&
+      Object.keys(changes(baseline.current!, latest.current!)).length
+    )
       void flush();
   }
   useEffect(() => {
@@ -66,6 +97,7 @@ export default function Production() {
       });
     return () => {
       live = false;
+      generation.current += 1;
     };
   }, []);
   useEffect(() => {
@@ -95,31 +127,49 @@ export default function Production() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
-  async function flush() {
-    if (busy.current || !baseline.current || !latest.current) return false;
+  async function flush(retry = false) {
+    if (
+      busy.current ||
+      !baseline.current ||
+      !latest.current ||
+      (failed.current && !retry)
+    )
+      return false;
+    if (retry) failed.current = false;
+    const epoch = generation.current;
     const submitted = latest.current;
     const patch = changes(baseline.current, submitted);
     if (!Object.keys(patch).length) {
       setSaving(false);
+      if (retry) setError("");
       return true;
     }
     busy.current = true;
     setSaving(true);
     try {
-      const server = await api<State>("mutate", { patch });
-      const pending = changes(submitted, latest.current);
+      const server = await api<State>("mutate", {
+        patch,
+        ifMatch: preconditions(baseline.current, patch),
+      });
+      if (generation.current !== epoch) return false;
+      const merged = reconcile(server, submitted, latest.current, patch);
       baseline.current = server;
-      latest.current = mergePending(server, pending);
+      latest.current = merged;
       setView(latest.current);
       setError("");
     } catch (e) {
+      if (generation.current !== epoch) return false;
+      failed.current = true;
       setError(
         `Changes were not saved: ${e instanceof Error ? e.message : String(e)}`,
       );
+      await recoverSession(e, epoch);
       return false;
     } finally {
-      busy.current = false;
-      setSaving(false);
+      if (generation.current === epoch) {
+        busy.current = false;
+        setSaving(false);
+      }
     }
     if (
       baseline.current &&
@@ -130,7 +180,7 @@ export default function Production() {
     return true;
   }
   function update(action: SetStateAction<State>) {
-    if (!latest.current) return;
+    if (!latest.current || closing.current) return;
     const value =
       typeof action === "function" ? action(latest.current) : action;
     latest.current = value;
@@ -140,20 +190,33 @@ export default function Production() {
     timer.current = setTimeout(() => void flush(), 500);
   }
   async function operation(path: string, data: unknown) {
+    if (closing.current) throw new Error("Sign out is in progress.");
     if (!(await flush()))
       throw new Error("Resolve pending save errors before continuing.");
-    if (busy.current) throw new Error("Wait for the current action to finish.");
+    if (busy.current || closing.current)
+      throw new Error("Wait for the current action to finish.");
     const submitted = latest.current!;
+    const epoch = generation.current;
     busy.current = true;
     try {
       const server = await api<State>(path, data);
-      const pending = changes(submitted, latest.current!);
+      if (generation.current !== epoch) return;
+      const merged = reconcile(server, submitted, latest.current!);
       baseline.current = server;
-      latest.current = mergePending(server, pending);
+      latest.current = merged;
       setView(latest.current);
+    } catch (e) {
+      if (generation.current === epoch) {
+        failed.current = true;
+        setError(String(e));
+        await recoverSession(e, epoch);
+      }
+      throw e;
     } finally {
-      busy.current = false;
-      void flush();
+      if (generation.current === epoch) {
+        busy.current = false;
+        if (!failed.current) void flush();
+      }
     }
   }
   if (loading)
@@ -181,9 +244,35 @@ export default function Production() {
             try {
               await api("login", { email, password });
               setPassword("");
-              accept(await api<State>("state"));
+              const server = await api<State>("state");
+              if (recovering.current && baseline.current && latest.current) {
+                if (
+                  server.currentAccountId !== baseline.current.currentAccountId
+                )
+                  throw new Error(
+                    "Sign in with the original account to recover pending edits.",
+                  );
+                try {
+                  const merged = reconcile(
+                    server,
+                    baseline.current,
+                    latest.current,
+                  );
+                  baseline.current = server;
+                  latest.current = merged;
+                  setView(merged);
+                } catch (e) {
+                  setAuthenticated(true);
+                  recovering.current = false;
+                  setError(String(e));
+                  return;
+                }
+              } else accept(server);
+              recovering.current = false;
+              failed.current = false;
               setAuthenticated(true);
               setError("");
+              void flush();
             } catch (e) {
               setError(e instanceof Error ? e.message : String(e));
             } finally {
@@ -197,6 +286,7 @@ export default function Production() {
               type="email"
               autoComplete="username"
               value={email}
+              readOnly={recovering.current}
               onChange={(e) => setEmail(e.target.value)}
             />
           </Field>
@@ -225,18 +315,34 @@ export default function Production() {
       {error && (
         <div className="server-error" role="alert">
           {error}
-          <button onClick={() => void flush()}>Retry saving</button>
+          <button onClick={() => void flush(true)}>Retry saving</button>
           <button
-            onClick={() => {
+            onClick={async () => {
               if (
                 !busy.current &&
                 baseline.current &&
                 window.confirm("Discard unsaved workspace changes?")
               ) {
                 if (timer.current) clearTimeout(timer.current);
-                accept(baseline.current);
-                setSaving(false);
-                setError("");
+                busy.current = true;
+                closing.current = true;
+                const epoch = generation.current;
+                try {
+                  const server = await api<State>("state");
+                  if (generation.current === epoch) {
+                    accept(server);
+                    failed.current = false;
+                    setSaving(false);
+                    setError("");
+                  }
+                } catch (e) {
+                  setError(String(e));
+                } finally {
+                  if (generation.current === epoch) {
+                    busy.current = false;
+                    closing.current = false;
+                  }
+                }
               }
             }}
           >
@@ -252,12 +358,33 @@ export default function Production() {
         refresh={() => void refresh()}
         operation={operation}
         signOut={async () => {
-          if (!(await flush()))
-            throw new Error("Resolve pending save errors before signing out.");
-          await api("logout", {});
-          setAuthenticated(false);
-          setView(null);
-          await api("session");
+          if (busy.current || closing.current)
+            throw new Error("Wait for the current action to finish.");
+          closing.current = true;
+          try {
+            if (!(await flush()))
+              throw new Error(
+                "Resolve pending save errors before signing out.",
+              );
+            busy.current = true;
+            await api("logout", {});
+            generation.current += 1;
+            if (timer.current) clearTimeout(timer.current);
+            baseline.current = latest.current = null;
+            failed.current = false;
+            setSaving(false);
+            setError("");
+            // Refresh CSRF before exposing a new login form.
+            try {
+              await api("session");
+            } finally {
+              setAuthenticated(false);
+              setView(null);
+            }
+          } finally {
+            busy.current = false;
+            closing.current = false;
+          }
         }}
       />
     </>
