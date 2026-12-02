@@ -1849,7 +1849,15 @@ export default function App({
           state={state}
           close={() => setModal(null)}
           commit={commit}
-          testSender={(id) => operation(`senders/${id}/test`, {})}
+          testSender={async (sender) => {
+            setState((current) => ({
+              ...current,
+              senders: current.senders.some((s) => s.id === sender.id)
+                ? current.senders.map((s) => (s.id === sender.id ? sender : s))
+                : [...current.senders, sender],
+            }));
+            await operation(`senders/${sender.id}/test`, {});
+          }}
         />
       )}{" "}
       {detail && (

@@ -30,7 +30,7 @@ export default function Forms({
   state: State;
   close: () => void;
   commit: (patch: Partial<State>, message: string) => void;
-  testSender: (id: string) => Promise<void>;
+  testSender: (sender: Sender) => Promise<void>;
 }) {
   const [name, setName] = useState(
     modal.kind === "sender" ||
@@ -65,6 +65,9 @@ export default function Forms({
     modal.kind === "sender" ? modal.value?.limit || 45 : 45,
   );
   const [tested, setTested] = useState(false);
+  const [senderId] = useState(() =>
+    modal.kind === "sender" ? modal.value?.id || uid() : "",
+  );
   const [role, setRole] = useState<"Admin" | "User">(
     modal.kind === "account" ? modal.value?.role || "User" : "User",
   );
@@ -116,7 +119,7 @@ export default function Forms({
         return;
       }
       const sender: Sender = {
-        id: modal.value?.id || uid(),
+        id: senderId,
         name: name.trim(),
         email: emailKey(email),
         provider,
@@ -132,7 +135,7 @@ export default function Forms({
       };
       commit(
         {
-          senders: modal.value
+          senders: state.senders.some((s) => s.id === sender.id)
             ? state.senders.map((s) => (s.id === sender.id ? sender : s))
             : [...state.senders, sender],
         },
@@ -405,12 +408,16 @@ export default function Forms({
             </Field>
             <Field
               label="Mailbox password"
-              hint="Encrypted on the server. Leave blank to keep the saved password."
+              hint={
+                provider === "Namecheap Private Email"
+                  ? "Use an app password from Private Email Security Center, with SMTP and IMAP enabled. Leave blank to keep the saved password."
+                  : "Encrypted on the server. Leave blank to keep the saved password."
+              }
             >
               <input
                 type="password"
                 autoComplete="new-password"
-                required={!modal.value}
+                required={!state.senders.some((s) => s.id === senderId)}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -429,20 +436,30 @@ export default function Forms({
             </Field>
             <button
               type="button"
-              disabled={
-                !modal.value ||
-                testing ||
-                !!password ||
-                host !== modal.value.host ||
-                imap !== modal.value.imap ||
-                port !== modal.value.port ||
-                email !== modal.value.email
-              }
-              onClick={async () => {
-                if (!modal.value) return;
+              disabled={testing}
+              onClick={async (event) => {
+                if (!event.currentTarget.form?.reportValidity()) return;
                 setTesting(true);
+                setTested(false);
                 try {
-                  await testSender(modal.value.id);
+                  await testSender({
+                    id: senderId,
+                    name: name.trim(),
+                    email: emailKey(email),
+                    provider,
+                    host: host.trim(),
+                    imap: imap.trim(),
+                    port,
+                    limit,
+                    signatureHtml,
+                    signatureCss,
+                    sent: modal.value?.sent || 0,
+                    status:
+                      state.senders.find((s) => s.id === senderId)?.status ||
+                      "Not connected",
+                    ...(password ? { password } : {}),
+                  });
+                  setPassword("");
                   setTested(true);
                   setError("");
                 } catch (e) {
@@ -453,11 +470,10 @@ export default function Forms({
               }}
             >
               <ShieldCheck size={16} />
-              {testing ? "Testing SMTP and IMAP…" : "Test saved connection"}
+              {testing ? "Saving and testing…" : "Save & test connection"}
             </button>
             <small>
-              Save changed settings before testing. Both SMTP and IMAP must
-              succeed.
+              Saves these settings, then checks SMTP and IMAP. No email is sent.
             </small>
             {tested && (
               <div className="success">
@@ -592,7 +608,7 @@ export default function Forms({
                 type="password"
                 autoComplete="new-password"
                 minLength={12}
-                required={!modal.value}
+                required={!state.senders.some((s) => s.id === senderId)}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -632,8 +648,8 @@ export default function Forms({
               </label>
             ))}
             <div className="notice">
-              Demo account only. Password setup, invitations, sessions, and
-              server-side permissions are not enabled.
+              Accounts use password sign-in. User access is limited to assigned
+              sending mailboxes and their own campaigns and contacts.
             </div>
           </>
         )}
@@ -681,7 +697,7 @@ export default function Forms({
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button className="primary" type="submit">
+          <button className="primary" type="submit" disabled={testing}>
             {modal.kind === "suppress"
               ? "Block address"
               : modal.kind === "group"
@@ -689,7 +705,9 @@ export default function Forms({
                 : "Save changes"}
           </button>
         </div>
-        {modal.kind === "sender" && <Badge>Demo configuration</Badge>}
+        {modal.kind === "sender" && (
+          <Badge>Encrypted credentials · TLS connection</Badge>
+        )}
       </form>
     </Drawer>
   );
