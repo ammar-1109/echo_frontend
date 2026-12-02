@@ -142,6 +142,7 @@ export default function Production() {
   async function operation(path: string, data: unknown) {
     if (!(await flush()))
       throw new Error("Resolve pending save errors before continuing.");
+    if (busy.current) throw new Error("Wait for the current action to finish.");
     const submitted = latest.current!;
     busy.current = true;
     try {

@@ -36,7 +36,7 @@ vi.mock("./App", () => ({
         Edit
       </button>
       <button onClick={refresh}>Refresh</button>
-      <button onClick={() => void operation("test", {})}>Operation</button>
+      <button onClick={() => void operation("test", {}).catch(() => undefined)}>Operation</button>
     </>
   ),
 }));
@@ -131,4 +131,16 @@ it("exports the same inert document used by preview", () => {
       .querySelector('meta[http-equiv="Content-Security-Policy"]')
       ?.getAttribute("content"),
   ).toContain("default-src 'none'");
+});
+
+it("serializes two commands started in the same event turn", async () => {
+  const response = deferred<State>();
+  vi.mocked(api).mockImplementationOnce(() => response.promise);
+  await act(async () => {
+    const button = Array.from(host.querySelectorAll("button")).find(b => b.textContent === "Operation")!;
+    button.click();
+    button.click();
+  });
+  expect(vi.mocked(api).mock.calls.filter(([path]) => path === "test")).toHaveLength(1);
+  await act(async () => response.resolve(server));
 });
