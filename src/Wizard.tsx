@@ -1002,7 +1002,7 @@ export default function Wizard({
           )}
           <div className="summary-bottom">
             <ShieldCheck size={17} />
-            <span>Your recipients stay in control.</span>
+            <span>Your sending limits stay in place.</span>
           </div>
         </aside>
       </div>
@@ -1080,7 +1080,6 @@ export default function Wizard({
                 )}
               </p>
             )}
-            <small>Unsubscribe</small>
           </div>
         </Drawer>
       )}

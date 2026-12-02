@@ -1449,7 +1449,8 @@ export default function App({
                 <>
                   <Header
                     title="Good conversations start here."
-                    description="Only replies to emails sent through Echo. Your other mail stays in your mailbox."
+                    description="Only replies to emails sent through Echo. Mailboxes are checked about every minute; new replies can take a little longer to appear."
+                    action={<button onClick={refresh}>Refresh inbox</button>}
                   />
                   <div className="inbox-shell">
                     <aside className="conversation-list">
