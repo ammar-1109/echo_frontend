@@ -51,6 +51,8 @@ it("shows per-email evidence and refreshes without claiming SMTP delivery", asyn
               ...item.deliveries[0],
               status: "Delivery reported",
               readReceiptAt: "2026-12-02T14:00:00Z",
+              imageTracking: true,
+              firstImageLoadAt: "2026-12-02T13:00:00Z",
             },
           ],
         },
@@ -68,6 +70,7 @@ it("shows per-email evidence and refreshes without claiming SMTP delivery", asyn
     expect(host.textContent).toContain("Delivery reported");
     expect(host.textContent).toContain("Replied");
     expect(host.textContent).toContain("Read receipt reported");
+    expect(host.textContent).toContain("Image loaded / possible open");
     expect(host.textContent).not.toContain("Delivery confirmed");
   } finally {
     await act(async () => root.unmount());

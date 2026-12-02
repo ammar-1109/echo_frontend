@@ -72,6 +72,8 @@ export function RecipientTable({
         status: string;
         sentAt: string | null;
         readReceiptAt?: string | null;
+        imageTracking?: boolean;
+        firstImageLoadAt?: string | null;
         error: string;
       }[];
     })[];
@@ -175,6 +177,13 @@ export function RecipientTable({
                               ? ` · ${new Date(d.sentAt).toLocaleString()}`
                               : ""}
                           </p>
+                          {d.imageTracking && (
+                            <p>
+                              {d.firstImageLoadAt
+                                ? `Image loaded / possible open · ${new Date(d.firstImageLoadAt).toLocaleString()}`
+                                : "No image load detected"}
+                            </p>
+                          )}
                           {d.readReceiptAt && (
                             <p>
                               Read receipt reported ·{" "}

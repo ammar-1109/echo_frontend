@@ -830,6 +830,21 @@ export default function Wizard({
                 <label className="check-line">
                   <input
                     type="checkbox"
+                    checked={draft.imageTracking ?? false}
+                    onChange={(e) => patch({ imageTracking: e.target.checked })}
+                  />
+                  Track image loads (possible opens)
+                </label>
+                <p>
+                  Add an invisible, transparent 1×1 image to future emails.
+                  Image loads can be automatic or blocked, so they do not
+                  confirm reading or delivery. External email apps require a
+                  public HTTPS tracking address; localhost is for local testing
+                  only.
+                </p>
+                <label className="check-line">
+                  <input
+                    type="checkbox"
                     checked={draft.requestReadReceipt ?? false}
                     onChange={(e) =>
                       patch({ requestReadReceipt: e.target.checked })

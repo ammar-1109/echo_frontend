@@ -915,6 +915,13 @@ export default function App({
                           <small>Accepted by provider</small>
                         </div>
                         <div>
+                          <span>Images loaded</span>
+                          <strong>{selectedCampaign.imageLoads ?? 0}</strong>
+                          <small>
+                            Possible opens; automated loads may be included
+                          </small>
+                        </div>
+                        <div>
                           <span>Read receipts</span>
                           <strong>{selectedCampaign.readReceipts ?? 0}</strong>
                           <small>

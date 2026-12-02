@@ -280,3 +280,35 @@ it("allows opting into read receipts without changing send counts", async () => 
     }),
   );
 });
+
+it("allows invisible image tracking as a separate opt-in", async () => {
+  const campaign: Campaign = {
+    ...draft,
+    status: "Paused",
+    steps: [{ subject: "Hello", body: "Message", delay: 0, sendCount: 1 }],
+  };
+  const update = vi.fn();
+  await act(async () =>
+    root.render(
+      <Wizard
+        {...props}
+        state={{ ...state, campaigns: [campaign] }}
+        draft={campaign}
+        update={update}
+      />,
+    ),
+  );
+  await act(async () =>
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("Review & schedule"))!
+      .click(),
+  );
+  const checkbox = Array.from(host.querySelectorAll("label"))
+    .find((l) => l.textContent?.includes("Track image loads"))!
+    .querySelector("input")!;
+  expect(checkbox.checked).toBe(false);
+  await act(async () => checkbox.click());
+  expect(update).toHaveBeenCalledWith(
+    expect.objectContaining({ imageTracking: true, steps: campaign.steps }),
+  );
+});
