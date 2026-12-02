@@ -1,3 +1,4 @@
+import { prebuiltTemplates } from "./emailTemplates";
 import { WorkspacePager } from "./PagedData";
 import EmailPreview from "./EmailPreview";
 import { templateCss } from "./TemplateStudio";
@@ -368,32 +369,97 @@ export default function Wizard({
                 <div className="editor">
                   <Field label="Use a template">
                     <select
-                      defaultValue=""
+                      value={draft.steps[selected].templateId || ""}
                       onChange={(e) => {
-                        const t = state.templates.find(
-                          (t) => t.id === e.target.value,
-                        );
+                        const t = [
+                          ...prebuiltTemplates,
+                          ...state.templates,
+                        ].find((t) => t.id === e.target.value);
                         if (t)
                           patch({
                             steps: draft.steps.map((s, i) =>
                               i === selected
                                 ? {
                                     ...s,
-                                    ...t,
+                                    subject: t.subject,
+                                    body: t.body,
+                                    format: t.format || "text",
+                                    html: t.html || "",
+                                    css: t.css || "",
+                                    accent: t.accent,
+                                    background: t.background,
+                                    radius: t.radius,
                                     templateId: t.id,
                                     delay: s.delay,
                                   }
                                 : s,
                             ),
                           });
+                        else
+                          patch({
+                            steps: draft.steps.map((s, i) =>
+                              i === selected
+                                ? { ...s, templateId: undefined }
+                                : s,
+                            ),
+                          });
                       }}
                     >
-                      <option value="">Start with your own message</option>
-                      {state.templates.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
+                      <option value="">Custom message</option>
+                      {draft.steps[selected].templateId &&
+                        ![...prebuiltTemplates, ...state.templates].some(
+                          (t) => t.id === draft.steps[selected].templateId,
+                        ) && (
+                          <option value={draft.steps[selected].templateId}>
+                            Previously selected template
+                          </option>
+                        )}
+                      <optgroup label="Prebuilt templates">
+                        {prebuiltTemplates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Your saved templates">
+                        {state.templates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                  </Field>
+                  <p className="footnote">
+                    Selecting a template replaces this email’s content. Edit the
+                    copy below; the original template stays unchanged. Switching
+                    to Custom keeps your current content.
+                  </p>
+                  {loadPage && (
+                    <WorkspacePager
+                      state={state}
+                      collection="templates"
+                      load={loadPage}
+                    />
+                  )}
+                  <Field label="Email format">
+                    <select
+                      value={draft.steps[selected].format || "text"}
+                      onChange={(e) =>
+                        patch({
+                          steps: draft.steps.map((s, i) =>
+                            i === selected
+                              ? {
+                                  ...s,
+                                  format: e.target.value as "text" | "html",
+                                }
+                              : s,
+                          ),
+                        })
+                      }
+                    >
+                      <option value="text">Plain text</option>
+                      <option value="html">HTML + CSS</option>
                     </select>
                   </Field>
                   {selected > 0 && (
@@ -465,7 +531,13 @@ export default function Wizard({
                       </Field>
                     </>
                   )}
-                  <Field label="Message">
+                  <Field
+                    label={
+                      draft.steps[selected].format === "html"
+                        ? "Plain-text version"
+                        : "Message"
+                    }
+                  >
                     <textarea
                       className="message-editor"
                       value={draft.steps[selected].body}

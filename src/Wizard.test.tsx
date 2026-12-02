@@ -1,3 +1,4 @@
+import { prebuiltTemplates } from "./emailTemplates";
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -93,4 +94,58 @@ it("surfaces selected-timezone validation errors and does not advance", async ()
   expect(host.textContent).toContain("daylight saving");
   await next();
   expect(host.textContent).toContain("Continue to sequence");
+});
+
+it("copies a prebuilt template into the selected step and exposes editable HTML and CSS", async () => {
+  vi.mocked(api).mockResolvedValue({
+    count: 1,
+    contacts: [],
+    excluded: 0,
+    duplicates: 0,
+  });
+  let current = {
+    ...draft,
+    steps: [{ subject: "Old", body: "Old body", delay: 4 }],
+  } as Campaign;
+  const update = vi.fn((value: Campaign) => {
+    current = value;
+    root.render(<Wizard {...props} draft={current} update={update} />);
+  });
+  await act(async () =>
+    root.render(<Wizard {...props} draft={current} update={update} />),
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
+  await next();
+  const select = host.querySelector("select")!;
+  expect(select.textContent).toContain("Simple introduction");
+  await act(async () => {
+    select.value = prebuiltTemplates[0].id;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(current.steps[0].html).toBe(prebuiltTemplates[0].html);
+  expect(current.steps[0].css).toBe(prebuiltTemplates[0].css);
+  expect(current.steps[0].delay).toBe(4);
+  expect(host.textContent).toContain("Email HTML");
+  expect(host.textContent).toContain("Email CSS");
+  expect(select.value).toBe(prebuiltTemplates[0].id);
+  const html = host.querySelector(
+    "textarea.code-editor",
+  ) as HTMLTextAreaElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!.call(html, "<p>Edited locally</p>");
+    html.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(current.steps[0].html).toBe("<p>Edited locally</p>");
+  expect(prebuiltTemplates[0].html).not.toContain("Edited locally");
+  await act(async () => {
+    select.value = "";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(current.steps[0].templateId).toBeUndefined();
+  expect(current.steps[0].html).toBe("<p>Edited locally</p>");
 });
