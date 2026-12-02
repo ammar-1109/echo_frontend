@@ -78,11 +78,13 @@ export type Campaign = {
   weekdays: boolean;
   sendingDays?: number[];
   randomizeInterval?: boolean;
+  requestReadReceipt?: boolean;
   intervalMax?: number;
   interval: number;
   accepted: number;
   replies: number;
   bounced: number;
+  readReceipts?: number;
   deliveryReported?: number;
   bounceReported?: number;
   confirmed: number;
@@ -128,6 +130,7 @@ export type State = {
   metrics?: {
     sent: number;
     replies: number;
+    readReceipts?: number;
     deliveryReported?: number;
     bounceReported?: number;
     confirmed: number;

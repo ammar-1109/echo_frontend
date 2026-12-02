@@ -915,6 +915,14 @@ export default function App({
                           <small>Accepted by provider</small>
                         </div>
                         <div>
+                          <span>Read receipts</span>
+                          <strong>{selectedCampaign.readReceipts ?? 0}</strong>
+                          <small>
+                            Reported by recipient app; may overlap other
+                            outcomes
+                          </small>
+                        </div>
+                        <div>
                           <span>Replies</span>
                           <strong>{selectedCampaign.replies}</strong>
                           <small>May overlap delivery outcomes</small>

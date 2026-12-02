@@ -244,3 +244,39 @@ it("edits a paused campaign with per-step counts without reselecting its audienc
     }),
   );
 });
+
+it("allows opting into read receipts without changing send counts", async () => {
+  const campaign: Campaign = {
+    ...draft,
+    status: "Paused",
+    steps: [{ subject: "Hello", body: "Message", delay: 0, sendCount: 1 }],
+  };
+  const update = vi.fn();
+  await act(async () =>
+    root.render(
+      <Wizard
+        {...props}
+        state={{ ...state, campaigns: [campaign] }}
+        draft={campaign}
+        update={update}
+      />,
+    ),
+  );
+  await act(async () =>
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("Review & schedule"))!
+      .click(),
+  );
+  const label = Array.from(host.querySelectorAll("label")).find((l) =>
+    l.textContent?.includes("Request read receipt"),
+  )!;
+  const checkbox = label.querySelector("input")!;
+  expect(checkbox.checked).toBe(false);
+  await act(async () => checkbox.click());
+  expect(update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      requestReadReceipt: true,
+      steps: campaign.steps,
+    }),
+  );
+});

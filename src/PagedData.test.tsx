@@ -46,7 +46,13 @@ it("shows per-email evidence and refreshes without claiming SMTP delivery", asyn
         {
           ...item,
           replied: true,
-          deliveries: [{ ...item.deliveries[0], status: "Delivery reported" }],
+          deliveries: [
+            {
+              ...item.deliveries[0],
+              status: "Delivery reported",
+              readReceiptAt: "2026-12-02T14:00:00Z",
+            },
+          ],
         },
       ],
       pagination: { page: 0, total: 1, size: 50 },
@@ -61,6 +67,7 @@ it("shows per-email evidence and refreshes without claiming SMTP delivery", asyn
     });
     expect(host.textContent).toContain("Delivery reported");
     expect(host.textContent).toContain("Replied");
+    expect(host.textContent).toContain("Read receipt reported");
     expect(host.textContent).not.toContain("Delivery confirmed");
   } finally {
     await act(async () => root.unmount());

@@ -71,6 +71,7 @@ export function RecipientTable({
         occurrence: number;
         status: string;
         sentAt: string | null;
+        readReceiptAt?: string | null;
         error: string;
       }[];
     })[];
@@ -174,6 +175,13 @@ export function RecipientTable({
                               ? ` · ${new Date(d.sentAt).toLocaleString()}`
                               : ""}
                           </p>
+                          {d.readReceiptAt && (
+                            <p>
+                              Read receipt reported ·{" "}
+                              {new Date(d.readReceiptAt).toLocaleString()}{" "}
+                              (received time)
+                            </p>
+                          )}
                           {d.error && <small>{d.error}</small>}
                         </div>
                       ))}

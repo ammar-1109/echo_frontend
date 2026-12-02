@@ -827,6 +827,21 @@ export default function Wizard({
                     </small>
                   </fieldset>
                 )}
+                <label className="check-line">
+                  <input
+                    type="checkbox"
+                    checked={draft.requestReadReceipt ?? false}
+                    onChange={(e) =>
+                      patch({ requestReadReceipt: e.target.checked })
+                    }
+                  />
+                  Request read receipt
+                </label>
+                <p>
+                  Ask the recipient’s email app to return a receipt. They can
+                  decline or their app may not support it. Applies only to
+                  future campaign emails; receipts do not stop follow-ups.
+                </p>
                 <details>
                   <summary>Advanced sending settings</summary>
                   <label className="check-line">
