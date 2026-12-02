@@ -73,6 +73,9 @@ export type Campaign = {
   windowStart: string;
   windowEnd: string;
   weekdays: boolean;
+  sendingDays?: number[];
+  randomizeInterval?: boolean;
+  intervalMax?: number;
   interval: number;
   accepted: number;
   replies: number;

@@ -149,3 +149,45 @@ it("copies a prebuilt template into the selected step and exposes editable HTML 
   expect(current.steps[0].templateId).toBeUndefined();
   expect(current.steps[0].html).toBe("<p>Edited locally</p>");
 });
+
+it("lets the user choose custom days and a random pause range", async () => {
+  vi.mocked(api).mockResolvedValue({
+    count: 1,
+    contacts: [],
+    excluded: 0,
+    duplicates: 0,
+  });
+  let current = {
+    ...draft,
+    weekdays: true,
+    steps: [{ subject: "Hello", body: "Message", delay: 0 }],
+  } as Campaign;
+  const update = (value: Campaign) => {
+    current = value;
+    root.render(<Wizard {...props} draft={current} update={update} />);
+  };
+  await act(async () =>
+    root.render(<Wizard {...props} draft={current} update={update} />),
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
+  await next();
+  await act(async () => {
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent?.includes("Review & schedule"))!
+      .click();
+  });
+  const checkbox = (text: string) =>
+    Array.from(host.querySelectorAll("label"))
+      .find((l) => l.textContent?.trim() === text)!
+      .querySelector("input")!;
+  await act(async () => checkbox("Weekdays only").click());
+  expect(current.sendingDays).toHaveLength(7);
+  await act(async () => checkbox("Saturday").click());
+  expect(current.sendingDays).not.toContain(5);
+  await act(async () => checkbox("Randomize pauses between emails").click());
+  expect(current.randomizeInterval).toBe(true);
+  expect(current.intervalMax).toBeGreaterThanOrEqual(current.interval);
+  expect(host.textContent).toContain("Maximum pause (seconds), per sender");
+});

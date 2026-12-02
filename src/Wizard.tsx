@@ -100,7 +100,9 @@ export default function Wizard({
     audience.count,
     draft.steps,
     senders,
-    draft.interval,
+    draft.randomizeInterval
+      ? (draft.interval + (draft.intervalMax ?? draft.interval)) / 2
+      : draft.interval,
     draft.windowStart,
     draft.windowEnd,
   );
@@ -116,7 +118,10 @@ export default function Wizard({
     if (
       n === 2 &&
       (draft.windowEnd <= draft.windowStart ||
-        draft.interval < 1 ||
+        draft.interval < 30 ||
+        (!draft.weekdays && draft.sendingDays?.length === 0) ||
+        (draft.randomizeInterval &&
+          (draft.intervalMax ?? 0) < draft.interval) ||
         !draft.timezone.trim())
     )
       return "Check your sending hours, time zone, and timing.";
@@ -661,13 +666,86 @@ export default function Wizard({
                   <input
                     type="checkbox"
                     checked={draft.weekdays}
-                    onChange={(e) => patch({ weekdays: e.target.checked })}
+                    onChange={(e) =>
+                      patch({
+                        weekdays: e.target.checked,
+                        sendingDays: draft.sendingDays || [0, 1, 2, 3, 4, 5, 6],
+                      })
+                    }
                   />
                   Weekdays only
                 </label>
+                {!draft.weekdays && (
+                  <fieldset>
+                    <legend>Sending days</legend>
+                    <div className="inline-fields" style={{ flexWrap: "wrap" }}>
+                      {[
+                        "Monday",
+                        "Tuesday",
+                        "Wednesday",
+                        "Thursday",
+                        "Friday",
+                        "Saturday",
+                        "Sunday",
+                      ].map((day, index) => (
+                        <label className="check-line" key={day}>
+                          <input
+                            type="checkbox"
+                            checked={(
+                              draft.sendingDays || [0, 1, 2, 3, 4, 5, 6]
+                            ).includes(index)}
+                            onChange={(e) => {
+                              const current = draft.sendingDays || [
+                                0, 1, 2, 3, 4, 5, 6,
+                              ];
+                              if (!e.target.checked && current.length === 1) {
+                                setError(
+                                  "Keep at least one sending day selected.",
+                                );
+                                return;
+                              }
+                              setError("");
+                              patch({
+                                sendingDays: e.target.checked
+                                  ? [...current, index].sort()
+                                  : current.filter((value) => value !== index),
+                              });
+                            }}
+                          />
+                          {day}
+                        </label>
+                      ))}
+                    </div>
+                    <small>
+                      Days follow the campaign’s selected time zone.
+                    </small>
+                  </fieldset>
+                )}
                 <details>
                   <summary>Advanced sending settings</summary>
-                  <Field label="Seconds between emails, per sender">
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={draft.randomizeInterval || false}
+                      onChange={(e) =>
+                        patch({
+                          randomizeInterval: e.target.checked,
+                          intervalMax: Math.max(
+                            draft.interval,
+                            draft.intervalMax || 180,
+                          ),
+                        })
+                      }
+                    />
+                    Randomize pauses between emails
+                  </label>
+                  <Field
+                    label={
+                      draft.randomizeInterval
+                        ? "Minimum pause (seconds), per sender"
+                        : "Seconds between emails, per sender"
+                    }
+                  >
                     <input
                       type="number"
                       min="30"
@@ -675,11 +753,34 @@ export default function Wizard({
                       onChange={(e) =>
                         patch({
                           interval: Math.max(30, Number(e.target.value)),
+                          ...(draft.randomizeInterval
+                            ? {
+                                intervalMax: Math.max(
+                                  draft.intervalMax || 180,
+                                  Number(e.target.value),
+                                ),
+                              }
+                            : {}),
                         })
                       }
                     />
                   </Field>
+                  {draft.randomizeInterval && (
+                    <Field label="Maximum pause (seconds), per sender">
+                      <input
+                        type="number"
+                        min={draft.interval}
+                        max="86400"
+                        value={draft.intervalMax || 180}
+                        onChange={(e) =>
+                          patch({ intervalMax: Number(e.target.value) })
+                        }
+                      />
+                    </Field>
+                  )}
                   <p>
+                    {draft.randomizeInterval &&
+                      "Each sender sends one email, then waits a randomly chosen duration within this range. No bulk bursts. "}
                     Mailbox daily limits still apply. Smart send timing spaces
                     messages; it does not guarantee inbox delivery.
                   </p>
