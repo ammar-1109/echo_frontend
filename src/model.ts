@@ -23,6 +23,8 @@ export type Sender = {
   port: number;
   imap: string;
   limit: number;
+  hourlyLimit?: number;
+  minInterval?: number;
   status: "Ready" | "Paused" | "Not connected";
   sent: number;
 };
@@ -77,6 +79,7 @@ export type Campaign = {
   windowEnd: string;
   weekdays: boolean;
   sendingDays?: number[];
+  timeBlocks?: { day: number; start: string; end: string }[];
   randomizeInterval?: boolean;
   imageTracking?: boolean;
   requestReadReceipt?: boolean;
@@ -87,6 +90,7 @@ export type Campaign = {
   bounced: number;
   imageLoads?: number;
   readReceipts?: number;
+  estimatedDelivered?: number;
   deliveryReported?: number;
   bounceReported?: number;
   confirmed: number;
@@ -117,6 +121,7 @@ export type Account = {
   name: string;
   email: string;
   role: "Admin" | "User";
+  receiveAlerts?: boolean;
   active: boolean;
   senderIds: string[];
 };
@@ -134,6 +139,7 @@ export type State = {
     replies: number;
     imageLoads?: number;
     readReceipts?: number;
+    estimatedDelivered?: number;
     deliveryReported?: number;
     bounceReported?: number;
     confirmed: number;
@@ -149,6 +155,8 @@ export type State = {
     campaign: string;
     status: string;
     due: string;
+    nextEligibleAt?: string | null;
+    delayReason?: string;
     error: string;
   }[];
   version: 1;
@@ -170,8 +178,6 @@ export function eligibleAudience(
   groups: Group[],
   ids: string[],
   suppression: Suppression[],
-  excludeRecent: boolean,
-  now = Date.now(),
 ) {
   const seen = new Set<string>();
   const blocked = new Set(suppression.map((s) => emailKey(s.email)));
@@ -186,13 +192,7 @@ export function eligibleAudience(
         continue;
       }
       seen.add(key);
-      if (
-        !validEmail(key) ||
-        blocked.has(key) ||
-        (excludeRecent &&
-          c.lastContact &&
-          now - Date.parse(c.lastContact) < 30 * 86400000)
-      ) {
+      if (!validEmail(key) || blocked.has(key)) {
         excluded++;
         continue;
       }
@@ -203,7 +203,7 @@ export function eligibleAudience(
 export function estimateDays(
   recipients: number,
   steps: Step[],
-  senders: Pick<Sender, "status" | "limit">[],
+  senders: Pick<Sender, "status" | "limit" | "hourlyLimit" | "minInterval">[],
   interval = 90,
   windowStart = "09:00",
   windowEnd = "17:00",
@@ -217,7 +217,12 @@ export function estimateDays(
     .filter((s) => s.status === "Ready")
     .reduce(
       (n, s) =>
-        n + Math.min(s.limit, Math.floor(seconds / Math.max(1, interval))),
+        n +
+        Math.min(
+          s.limit,
+          Math.ceil(seconds / 3600) * (s.hourlyLimit ?? 6),
+          Math.floor(seconds / Math.max(1, interval, s.minInterval ?? 600)),
+        ),
       0,
     );
   if (!cap) return null;
@@ -266,18 +271,39 @@ export function newCampaign(): Campaign {
         delay: 0,
       },
     ],
-    excludeRecent: true,
+    excludeRecent: false,
     start: "",
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     windowStart: "09:00",
     windowEnd: "17:00",
     weekdays: true,
-    interval: 90,
+    interval: 600,
     accepted: 0,
     replies: 0,
     bounced: 0,
     confirmed: 0,
     created: new Date().toISOString(),
+  };
+}
+export function duplicateCampaign(source: Campaign): Campaign {
+  return {
+    ...newCampaign(),
+    name: `${source.name} â€” copy`,
+    groupIds: [...source.groupIds],
+    senderIds: [...source.senderIds],
+    steps: structuredClone(source.steps),
+    excludeRecent: false,
+    timezone: source.timezone,
+    timeBlocks: source.timeBlocks?.map((block) => ({ ...block })),
+    windowStart: source.windowStart,
+    windowEnd: source.windowEnd,
+    weekdays: source.weekdays,
+    sendingDays: source.sendingDays ? [...source.sendingDays] : undefined,
+    interval: source.interval,
+    intervalMax: source.intervalMax,
+    randomizeInterval: source.randomizeInterval,
+    requestReadReceipt: source.requestReadReceipt,
+    imageTracking: source.imageTracking,
   };
 }
 export const seed = (): State => {
@@ -304,7 +330,7 @@ export const seed = (): State => {
   const senders: Sender[] = [
     {
       id: "s1",
-      name: "Ammar · Primary",
+      name: "Ammar Â· Primary",
       email: "ammar@onesmarter.example",
       provider: "IONOS",
       host: "smtp.ionos.com",
@@ -383,7 +409,7 @@ export const seed = (): State => {
       {
         id: "g1",
         name: "Clinic introductions",
-        description: "Healthcare teams · Midwest",
+        description: "Healthcare teams Â· Midwest",
         contacts: contacts.slice(0, 840),
       },
       {
@@ -444,7 +470,7 @@ export const seed = (): State => {
           body: [
             "Hi Ammar,\n\nThanks for reaching out. This sounds interesting. Could you share a little more about how this would work for a team of around 25 people?\n\nBest,\nAlex",
             "Thanks for the introduction! Next Tuesday afternoon works for us. Can you send over a few details before we meet?\n\nJordan",
-            "Hello,\n\nCould you send a short overview? I’d like to share it with our operations team.\n\nTaylor",
+            "Hello,\n\nCould you send a short overview? Iâ€™d like to share it with our operations team.\n\nTaylor",
           ][i],
           time: "Today, 9:42 AM",
         },
@@ -487,7 +513,7 @@ export const seed = (): State => {
       },
       {
         id: "tpl3",
-        name: "Let’s find a time",
+        name: "Letâ€™s find a time",
         subject: "A time that works for you",
         body: "Hi {{first_name}},\n\nWould Tuesday or Thursday work for a short conversation?\n\nBest,\nAmmar",
       },

@@ -1,3 +1,4 @@
+import { MaintenanceAction } from "./Maintenance";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { State, Contact, Message } from "./model";
@@ -53,9 +54,11 @@ export function WorkspacePager({
 export function RecipientTable({
   kind,
   id,
+  operation,
 }: {
   kind: "groups" | "campaigns";
   id: string;
+  operation: (path: string, data: unknown) => Promise<void>;
 }) {
   const [search, setSearch] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -144,6 +147,7 @@ export function RecipientTable({
                 <th>Company</th>
                 <th>Status</th>
                 {kind === "campaigns" && <th>Email delivery</th>}
+                {kind === "groups" && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -161,6 +165,19 @@ export function RecipientTable({
                           ? "Stopped"
                           : "Available"}
                   </td>
+                  {kind === "groups" && (
+                    <td>
+                      <MaintenanceAction
+                        kind="contact"
+                        identifier={c.id}
+                        operation={operation}
+                        after={() => {
+                          setPage(0);
+                          setRefresh((n) => n + 1);
+                        }}
+                      />
+                    </td>
+                  )}
                   {kind === "campaigns" && (
                     <td>
                       {c.deliveries?.map((d) => (

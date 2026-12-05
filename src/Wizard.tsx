@@ -53,10 +53,14 @@ export default function Wizard({
   const patch = (p: Partial<Campaign>) => update({ ...draft, ...p });
   const [audience, setAudience] = useState<{
     count: number;
-    senders?: Pick<Sender, "id" | "email" | "status" | "limit">[];
+    senders?: Pick<
+      Sender,
+      "id" | "email" | "status" | "limit" | "hourlyLimit" | "minInterval"
+    >[];
     contacts: Campaign["audience"];
     duplicates: number;
     excluded: number;
+    suppressed?: number;
     startUtc?: string | null;
   }>({ count: 0, contacts: [], duplicates: 0, excluded: 0 });
   const [audienceReady, setAudienceReady] = useState(false);
@@ -64,7 +68,7 @@ export default function Wizard({
   const audienceKey = JSON.stringify({
     groupIds: draft.groupIds,
     senderIds: draft.senderIds,
-    excludeRecent: draft.excludeRecent,
+    excludeRecent: false,
     timezone: draft.timezone,
     start: draft.start,
   });
@@ -105,16 +109,18 @@ export default function Wizard({
     state.senders.filter(
       (s) => draft.senderIds.includes(s.id) && s.status === "Ready",
     );
-  const days = estimateDays(
-    recipientCount,
-    draft.steps,
-    senders,
-    draft.randomizeInterval
-      ? (draft.interval + (draft.intervalMax ?? draft.interval)) / 2
-      : draft.interval,
-    draft.windowStart,
-    draft.windowEnd,
-  );
+  const days = draft.timeBlocks?.length
+    ? null
+    : estimateDays(
+        recipientCount,
+        draft.steps,
+        senders,
+        draft.randomizeInterval
+          ? (draft.interval + (draft.intervalMax ?? draft.interval)) / 2
+          : draft.interval,
+        draft.windowStart,
+        draft.windowEnd,
+      );
   const toggle = (ids: string[], id: string) =>
     ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
   function validate(n: number) {
@@ -127,6 +133,22 @@ export default function Wizard({
       return "Add a name, an eligible audience, and at least one ready sender.";
     if (n >= 1 && draft.steps.some((s) => !s.subject.trim() || !s.body.trim()))
       return "Every email needs a subject and message.";
+    if (
+      n === 2 &&
+      draft.timeBlocks?.some(
+        (block, index, blocks) =>
+          block.start >= block.end ||
+          blocks
+            .slice(0, index)
+            .some(
+              (other) =>
+                other.day === block.day &&
+                other.start < block.end &&
+                block.start < other.end,
+            ),
+      )
+    )
+      return "Custom time windows must have an end after their start and cannot overlap.";
     if (
       n === 2 &&
       (draft.windowEnd <= draft.windowStart ||
@@ -285,20 +307,15 @@ export default function Wizard({
                   ))}
                 </div>
                 <div className="safety">
-                  <label className="switch-row">
-                    <span>
-                      <strong>Give recent contacts a little space</strong>
-                      <small>Skip people messaged in the last 30 days.</small>
-                    </span>
-                    <input
-                      role="switch"
-                      type="checkbox"
-                      checked={draft.excludeRecent}
-                      onChange={(e) =>
-                        patch({ excludeRecent: e.target.checked })
-                      }
-                    />
-                  </label>
+                  <p>
+                    You can use the same audience and sender in another
+                    campaign. Previous campaign history stays unchanged.
+                  </p>
+                  {previewCurrent && (audience.suppressed ?? 0) > 0 && (
+                    <p>
+                      {audience.suppressed} suppressed recipient(s) excluded.
+                    </p>
+                  )}
                   <div className="always">
                     <ShieldCheck size={16} />
                     <span>
@@ -827,6 +844,99 @@ export default function Wizard({
                     </small>
                   </fieldset>
                 )}
+                <details>
+                  <summary>Custom time windows per day</summary>
+                  <p>
+                    These windows override the days and hours above. Follow-up
+                    delays count only selected sending days.
+                  </p>
+                  {(draft.timeBlocks || []).map((block, index) => (
+                    <div className="form-grid" key={index}>
+                      <select
+                        aria-label={`Window ${index + 1} day`}
+                        value={block.day}
+                        onChange={(e) =>
+                          patch({
+                            timeBlocks: draft.timeBlocks!.map((b, i) =>
+                              i === index
+                                ? { ...b, day: Number(e.target.value) }
+                                : b,
+                            ),
+                          })
+                        }
+                      >
+                        {[
+                          "Monday",
+                          "Tuesday",
+                          "Wednesday",
+                          "Thursday",
+                          "Friday",
+                          "Saturday",
+                          "Sunday",
+                        ].map((day, i) => (
+                          <option value={i} key={day}>
+                            {day}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label={`Window ${index + 1} start`}
+                        type="time"
+                        value={block.start}
+                        onChange={(e) =>
+                          patch({
+                            timeBlocks: draft.timeBlocks!.map((b, i) =>
+                              i === index ? { ...b, start: e.target.value } : b,
+                            ),
+                          })
+                        }
+                      />
+                      <input
+                        aria-label={`Window ${index + 1} end`}
+                        type="time"
+                        value={block.end}
+                        onChange={(e) =>
+                          patch({
+                            timeBlocks: draft.timeBlocks!.map((b, i) =>
+                              i === index ? { ...b, end: e.target.value } : b,
+                            ),
+                          })
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patch({
+                            timeBlocks: draft.timeBlocks!.filter(
+                              (_, i) => i !== index,
+                            ),
+                          })
+                        }
+                      >
+                        Remove window {index + 1}
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={(draft.timeBlocks?.length || 0) >= 28}
+                    onClick={() =>
+                      patch({
+                        timeBlocks: [
+                          ...(draft.timeBlocks || []),
+                          { day: 0, start: "09:00", end: "17:00" },
+                        ],
+                      })
+                    }
+                  >
+                    Add time window
+                  </button>
+                </details>
+                <p>
+                  Follow-ups use sending days: a one-day delay after Friday
+                  sends on Monday when only weekdays are selected. Mailbox
+                  limits apply across campaigns.
+                </p>
                 <label className="check-line">
                   <input
                     type="checkbox"
@@ -917,8 +1027,9 @@ export default function Wizard({
                   <p>
                     {draft.randomizeInterval &&
                       "Each sender sends one email, then waits a randomly chosen duration within this range. No bulk bursts. "}
-                    Mailbox daily limits still apply. Smart send timing spaces
-                    messages; it does not guarantee inbox delivery.
+                    Mailbox rolling 24-hour caps, hourly caps, and minimum
+                    spacing still apply. Smart send timing spaces messages; it
+                    does not guarantee inbox delivery.
                   </p>
                 </details>
               </section>

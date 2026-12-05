@@ -73,12 +73,7 @@ it("cannot use a stale preview while a changed audience is being checked", async
     await vi.advanceTimersByTimeAsync(350);
   });
   await act(async () =>
-    root.render(
-      <Wizard
-        {...props}
-        draft={{ ...draft, excludeRecent: !draft.excludeRecent }}
-      />,
-    ),
+    root.render(<Wizard {...props} draft={{ ...draft, groupIds: [] }} />),
   );
   await next();
   expect(host.textContent).toContain("Wait for the audience check");
@@ -184,6 +179,22 @@ it("lets the user choose custom days and a random pause range", async () => {
       .querySelector("input")!;
   await act(async () => checkbox("Weekdays only").click());
   expect(current.sendingDays).toHaveLength(7);
+  await act(async () =>
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent === "Add time window")!
+      .click(),
+  );
+  expect(current.timeBlocks).toEqual([
+    { day: 0, start: "09:00", end: "17:00" },
+  ]);
+  expect(host.querySelector('[aria-label="Window 1 day"]')).not.toBeNull();
+  await act(async () =>
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent === "Remove window 1")!
+      .click(),
+  );
+  expect(current.timeBlocks).toEqual([]);
+
   await act(async () => checkbox("Saturday").click());
   expect(current.sendingDays).not.toContain(5);
   await act(async () => checkbox("Randomize pauses between emails").click());
@@ -311,4 +322,31 @@ it("allows invisible image tracking as a separate opt-in", async () => {
   expect(update).toHaveBeenCalledWith(
     expect.objectContaining({ imageTracking: true, steps: campaign.steps }),
   );
+});
+
+it("allows an older draft to reuse recipients without a recent-contact switch", async () => {
+  vi.mocked(api).mockResolvedValue({
+    count: 1,
+    recent: 0,
+    suppressed: 0,
+    excluded: 0,
+    duplicates: 0,
+    contacts: [],
+  });
+  await act(async () =>
+    root.render(
+      <Wizard {...props} draft={{ ...draft, excludeRecent: true }} />,
+    ),
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(350);
+  });
+  expect(api).toHaveBeenLastCalledWith(
+    "audience/preview",
+    expect.objectContaining({ excludeRecent: false }),
+  );
+  expect(host.textContent).not.toContain("30 days");
+  expect(host.textContent).toContain("same audience and sender");
+  await next();
+  expect(host.textContent).toContain("Make your introduction");
 });

@@ -40,7 +40,6 @@ describe("audience eligibility", () => {
       groups,
       ["a", "b"],
       [{ email: "BLOCKED@company.example", reason: "Unsubscribed" }],
-      false,
     );
     expect(r.contacts.map((c) => c.email)).toEqual([
       "person@company.example",
@@ -49,16 +48,14 @@ describe("audience eligibility", () => {
     expect(r.duplicates).toBe(1);
     expect(r.excluded).toBe(2);
   });
-  it("optionally excludes recently contacted people without disabling suppression", () => {
+  it("allows recently contacted people while preserving suppression", () => {
     const r = eligibleAudience(
       groups,
       ["a", "b"],
       [{ email: "blocked@company.example", reason: "Unsubscribed" }],
-      true,
-      Date.parse("2026-12-02"),
     );
-    expect(r.contacts).toHaveLength(1);
-    expect(r.excluded).toBe(3);
+    expect(r.contacts).toHaveLength(2);
+    expect(r.excluded).toBe(2);
   });
 });
 describe("campaign duration", () => {
@@ -124,4 +121,34 @@ describe("admin safeguards", () => {
     expect(canDeactivate(s.accounts, "a1")).toBe(false);
     expect(canDeactivate(s.accounts, "a2")).toBe(true);
   });
+});
+
+it("duplicates a campaign without stale schedule, edit revision or sending history", async () => {
+  const { newCampaign, duplicateCampaign } = await import("./model");
+  const original = {
+    ...newCampaign(),
+    name: "Original",
+    status: "Completed" as const,
+    start: "2020-01-01T09:00",
+    editingRevision: "old",
+    groupIds: ["group"],
+    senderIds: ["sender"],
+    accepted: 1,
+    replies: 1,
+    audienceCount: 1,
+    imageLoads: 1,
+  };
+  const copy = duplicateCampaign(original);
+  expect(copy.id).not.toBe(original.id);
+  expect(copy.start).toBe("");
+  expect(copy.status).toBe("Draft");
+  expect(copy.editingRevision).toBeUndefined();
+  expect(copy.audienceCount).toBeUndefined();
+  expect(copy.accepted).toBe(0);
+  expect(copy.replies).toBe(0);
+  expect(copy.imageLoads).toBeUndefined();
+  expect(copy.groupIds).toEqual(original.groupIds);
+  expect(copy.senderIds).toEqual(original.senderIds);
+  copy.steps[0].subject = "Copy only";
+  expect(original.steps[0].subject).not.toBe("Copy only");
 });

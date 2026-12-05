@@ -1,3 +1,4 @@
+import { PasswordSettings, MaintenanceAction } from "./Maintenance";
 import { preconditions } from "./api";
 import {
   WorkspacePager,
@@ -45,6 +46,7 @@ import {
 } from "lucide-react";
 import {
   newCampaign,
+  duplicateCampaign,
   uid,
   replyOnly,
   canDeactivate,
@@ -697,12 +699,8 @@ export default function App({
                           <b>{totals.deliveryReported ?? 0}</b>Delivery reported
                         </span>
                         <span>
-                          <b>
-                            {totals.sent -
-                              (totals.deliveryReported ?? 0) -
-                              (totals.bounceReported ?? 0)}
-                          </b>
-                          Unconfirmed
+                          <b>{totals.sent - (totals.bounceReported ?? 0)}</b>
+                          Delivered — estimated
                         </span>
                         <span>
                           <b>{totals.bounceReported ?? 0}</b>Bounce reported
@@ -812,7 +810,8 @@ export default function App({
                             <ArrowRight size={15} />
                           </button>
                         ) : (
-                          selectedCampaign.status !== "Archived" && (
+                          selectedCampaign.status !== "Archived" &&
+                          selectedCampaign.status !== "Completed" && (
                             <button
                               onClick={() =>
                                 updateCampaign(
@@ -835,7 +834,8 @@ export default function App({
                           )
                         )}
                         {selectedCampaign.status !== "Draft" &&
-                          selectedCampaign.status !== "Archived" && (
+                          selectedCampaign.status !== "Archived" &&
+                          selectedCampaign.status !== "Completed" && (
                             <button
                               onClick={async () => {
                                 try {
@@ -876,6 +876,10 @@ export default function App({
                         <button
                           className="icon-button"
                           aria-label="Archive campaign"
+                          disabled={
+                            selectedCampaign.status === "Draft" ||
+                            selectedCampaign.status === "Archived"
+                          }
                           onClick={() =>
                             updateCampaign(selectedCampaign, "Archived")
                           }
@@ -972,22 +976,27 @@ export default function App({
                           />
                         </div>
                         <div className="review-row">
-                          <span className="grow">Delivery unconfirmed</span>
+                          <span className="grow">Delivered — estimated</span>
                           <strong>
-                            {selectedCampaign.accepted -
-                              (selectedCampaign.deliveryReported ?? 0) -
-                              (selectedCampaign.bounceReported ?? 0)}
+                            {selectedCampaign.estimatedDelivered ??
+                              Math.max(
+                                0,
+                                selectedCampaign.accepted -
+                                  (selectedCampaign.bounceReported ?? 0),
+                              )}
                           </strong>
                         </div>
                         <p>
-                          No bounce does not prove delivery. Submission failures
-                          are tracked separately in Sending Queue.
+                          Estimated delivery is sent minus reported bounces; it
+                          can decrease when a late bounce arrives. It does not
+                          prove inbox placement. Submission failures are tracked
+                          separately in Sending Queue.
                         </p>
                         <button
                           onClick={() =>
                             download(
                               "campaign-report.csv",
-                              `Campaign,Accepted,Delivery reported,Bounce reported,Unconfirmed,Replies\n${csvCell(selectedCampaign.name)},${selectedCampaign.accepted},${selectedCampaign.deliveryReported ?? 0},${selectedCampaign.bounceReported ?? 0},${selectedCampaign.accepted - (selectedCampaign.deliveryReported ?? 0) - (selectedCampaign.bounceReported ?? 0)},${selectedCampaign.replies}`,
+                              `Campaign,Accepted,Delivery reported,Bounce reported,Delivered (estimated),Replies\n${csvCell(selectedCampaign.name)},${selectedCampaign.accepted},${selectedCampaign.deliveryReported ?? 0},${selectedCampaign.bounceReported ?? 0},${selectedCampaign.estimatedDelivered ?? Math.max(0, selectedCampaign.accepted - (selectedCampaign.bounceReported ?? 0))},${selectedCampaign.replies}`,
                             )
                           }
                         >
@@ -999,6 +1008,7 @@ export default function App({
                   )}
                   {tab === "Recipients" && (
                     <RecipientTable
+                      operation={operation}
                       key={selectedCampaign.id}
                       kind="campaigns"
                       id={selectedCampaign.id}
@@ -1033,16 +1043,7 @@ export default function App({
                         onClick={() => {
                           setState((s) => ({
                             ...s,
-                            draft: {
-                              ...selectedCampaign,
-                              id: uid(),
-                              name: selectedCampaign.name + " — copy",
-                              status: "Draft",
-                              accepted: 0,
-                              replies: 0,
-                              bounced: 0,
-                              confirmed: 0,
-                            },
+                            draft: duplicateCampaign(selectedCampaign),
                           }));
                           setWizard(true);
                         }}
@@ -1065,7 +1066,7 @@ export default function App({
                               <small>{s.email}</small>
                             </div>
                             <Badge tone={tone(s.status)}>{s.status}</Badge>
-                            <span>{s.limit} / day</span>
+                            <span>{s.limit} / 24 hours</span>
                           </div>
                         ))}
                     </section>
@@ -1227,7 +1228,7 @@ export default function App({
                                     {s.sent} / {s.limit}
                                   </strong>
                                   <meter
-                                    aria-label={`${s.name} daily usage`}
+                                    aria-label={`${s.name} rolling 24-hour usage`}
                                     min="0"
                                     max={s.limit}
                                     value={s.sent}
@@ -1296,7 +1297,8 @@ export default function App({
                   <section className="panel sender-capacity-chart">
                     <h2>Mailbox capacity</h2>
                     <p>
-                      Messages accepted today against each configured daily cap
+                      Send attempts in the last 24 hours against each mailbox
+                      cap
                     </p>
                     {scopedSenders.map((s) => (
                       <div className="capacity-row" key={s.id}>
@@ -1416,6 +1418,7 @@ export default function App({
                     }
                   />
                   <RecipientTable
+                    operation={operation}
                     key={selectedGroup.id}
                     kind="groups"
                     id={selectedGroup.id}
@@ -1682,10 +1685,26 @@ export default function App({
                                 <td>
                                   <Badge>{j.status}</Badge>
                                 </td>
-                                <td>{new Date(j.due).toLocaleString()}</td>
+                                <td>
+                                  {j.nextEligibleAt === null
+                                    ? "Waiting"
+                                    : new Date(
+                                        j.nextEligibleAt || j.due,
+                                      ).toLocaleString()}
+                                  <small style={{ display: "block" }}>
+                                    {j.delayReason}
+                                  </small>
+                                </td>
                                 <td>
                                   {j.error ||
                                     "Waiting for the next allowed sending slot"}
+                                  {j.status === "uncertain" && (
+                                    <MaintenanceAction
+                                      kind="uncertain"
+                                      identifier={j.id}
+                                      operation={operation}
+                                    />
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -1763,7 +1782,22 @@ export default function App({
                                 <td>
                                   <Badge tone="amber">{s.reason}</Badge>
                                 </td>
-                                <td>All campaigns</td>
+                                <td>
+                                  All campaigns
+                                  {isAdmin &&
+                                    (s.reason
+                                      .trim()
+                                      .toLowerCase()
+                                      .startsWith("unsubscrib") ? (
+                                      <small>Unsubscribe protected</small>
+                                    ) : (
+                                      <MaintenanceAction
+                                        kind="suppression"
+                                        identifier={s.email}
+                                        operation={operation}
+                                      />
+                                    ))}
+                                </td>
                               </tr>
                             ))}
                         </tbody>
@@ -1924,6 +1958,7 @@ export default function App({
                     title="Workspace settings"
                     description="Your account and the services behind Echo."
                   />
+                  <PasswordSettings />
                   <div className="settings-layout">
                     <section className="panel">
                       <h2>Your account</h2>

@@ -62,7 +62,13 @@ export default function Forms({
     modal.kind === "sender" ? modal.value?.port || 465 : 465,
   );
   const [limit, setLimit] = useState(
-    modal.kind === "sender" ? modal.value?.limit || 45 : 45,
+    modal.kind === "sender" ? modal.value?.limit || 50 : 50,
+  );
+  const [hourlyLimit, setHourlyLimit] = useState(
+    modal.kind === "sender" ? (modal.value?.hourlyLimit ?? 6) : 6,
+  );
+  const [minInterval, setMinInterval] = useState(
+    modal.kind === "sender" ? (modal.value?.minInterval ?? 600) : 600,
   );
   const [tested, setTested] = useState(false);
   const [senderId] = useState(() =>
@@ -70,6 +76,9 @@ export default function Forms({
   );
   const [role, setRole] = useState<"Admin" | "User">(
     modal.kind === "account" ? modal.value?.role || "User" : "User",
+  );
+  const [receiveAlerts, setReceiveAlerts] = useState(
+    modal.kind === "account" ? (modal.value?.receiveAlerts ?? false) : false,
   );
   const [assigned, setAssigned] = useState<string[]>(
     modal.kind === "account" ? modal.value?.senderIds || [] : [],
@@ -127,6 +136,8 @@ export default function Forms({
         imap,
         port,
         limit,
+        hourlyLimit,
+        minInterval,
         signatureHtml,
         signatureCss,
         sent: modal.value?.sent || 0,
@@ -217,6 +228,7 @@ export default function Forms({
         name,
         email: emailKey(email),
         role,
+        receiveAlerts,
         active: modal.value?.active ?? true,
         senderIds: assigned,
         ...(password ? { password } : {}),
@@ -423,8 +435,8 @@ export default function Forms({
               />
             </Field>
             <Field
-              label="Daily sending cap"
-              hint="Your configured cap, not a delivery guarantee."
+              label="Rolling 24-hour cap"
+              hint="Shared across all campaigns and replies. Capacity returns gradually, not at midnight."
             >
               <input
                 type="number"
@@ -434,6 +446,40 @@ export default function Forms({
                 onChange={(e) => setLimit(Number(e.target.value))}
               />
             </Field>
+            <div className="form-grid">
+              <Field label="Hourly cap">
+                <input
+                  type="number"
+                  min="1"
+                  max="10000"
+                  value={hourlyLimit}
+                  onChange={(e) => setHourlyLimit(Number(e.target.value))}
+                />
+              </Field>
+              <Field label="Minimum seconds between emails">
+                <input
+                  type="number"
+                  min="30"
+                  max="86400"
+                  value={minInterval}
+                  onChange={(e) => setMinInterval(Number(e.target.value))}
+                />
+              </Field>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLimit(50);
+                setHourlyLimit(6);
+                setMinInterval(600);
+              }}
+            >
+              Use Apollo-style preset: 50 / 24 hours · 6 / hour · 10 minutes
+            </button>
+            <small>
+              Attempts and retries count toward these limits. Provider
+              restrictions still apply.
+            </small>
             <button
               type="button"
               disabled={testing}
@@ -451,6 +497,8 @@ export default function Forms({
                     imap: imap.trim(),
                     port,
                     limit,
+                    hourlyLimit,
+                    minInterval,
                     signatureHtml,
                     signatureCss,
                     sent: modal.value?.sent || 0,
@@ -613,6 +661,16 @@ export default function Forms({
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Field>
+            {role === "Admin" && (
+              <label className="check-line">
+                <input
+                  type="checkbox"
+                  checked={receiveAlerts}
+                  onChange={(e) => setReceiveAlerts(e.target.checked)}
+                />
+                Receive operational alerts
+              </label>
+            )}
             <Field label="Role">
               <select
                 value={role}

@@ -34,7 +34,9 @@ it("shows per-email evidence and refreshes without claiming SMTP delivery", asyn
   });
   try {
     await act(async () =>
-      root.render(<RecipientTable kind="campaigns" id="campaign" />),
+      root.render(
+        <RecipientTable operation={vi.fn()} kind="campaigns" id="campaign" />,
+      ),
     );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(250);
